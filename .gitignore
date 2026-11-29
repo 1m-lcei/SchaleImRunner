@@ -1,0 +1,10 @@
+**/bin/
+**/obj/
+**/TestResults/
+**/.vs/
+/artifacts/
+/scripts/__pycache__/
+/results/**/run.lock
+
+.agents/
+.codegraph/

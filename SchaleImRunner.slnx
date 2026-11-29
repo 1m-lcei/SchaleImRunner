@@ -1,0 +1,9 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/SchaleImRunner/SchaleImRunner.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/SchaleImRunner.Tests/SchaleImRunner.Tests.csproj" />
+    <Project Path="tests/SchaleImRunner.Acceptance/SchaleImRunner.Acceptance.csproj" />
+  </Folder>
+</Solution>

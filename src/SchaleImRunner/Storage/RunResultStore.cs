@@ -1,0 +1,398 @@
+using System.IO.MemoryMappedFiles;
+using System.Security.Cryptography;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Text.Json.Serialization;
+using SchaleImRunner.Execution;
+
+namespace SchaleImRunner.Storage;
+
+public sealed record SavedRunResults(
+    long CommittedEventCount,
+    byte[] BoardCommitHash,
+    byte[] JournalCommitHash,
+    RunStatus Status,
+    RunStopReason Reason,
+    RunReportData Data
+)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public byte[]? HistoricalReportHash { get; init; }
+}
+
+public static class RunResultStore
+{
+    private const string Format = "schaleim-run-results/v1";
+    private const string Prefix = "result-";
+
+    private static readonly JsonSerializerOptions Json = new()
+    {
+        PropertyNameCaseInsensitive = false,
+    };
+
+    public static string Save(string directory, RunPlan plan, SavedRunResults saved)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(directory);
+        ArgumentNullException.ThrowIfNull(plan);
+        ArgumentNullException.ThrowIfNull(saved);
+        Validate(plan, saved);
+        Directory.CreateDirectory(directory);
+        string path = Path.Combine(directory, FileName(saved.JournalCommitHash));
+        ReportPublisher.Publish(path, stream => Encode(stream, saved), int.MaxValue);
+        return path;
+    }
+
+    public static SavedRunResults? Load(
+        string directory,
+        RunPlan plan,
+        ReadOnlySpan<byte> journalHash
+    )
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(directory);
+        ArgumentNullException.ThrowIfNull(plan);
+        ArgumentOutOfRangeException.ThrowIfNotEqual(journalHash.Length, 32, nameof(journalHash));
+        string path = Path.Combine(directory, FileName(journalHash));
+        if (!File.Exists(path))
+            return null;
+        var saved = ReadBounded(path);
+        Validate(plan, saved);
+        if (!saved.JournalCommitHash.AsSpan().SequenceEqual(journalHash))
+            throw new InvalidDataException("Saved run result journal hash differs from its name.");
+        return saved;
+    }
+
+    public static SavedRunResults? LoadLatest(string directory, RunPlan plan)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(directory);
+        ArgumentNullException.ThrowIfNull(plan);
+        if (!Directory.Exists(directory))
+            return null;
+        SavedRunResults? latest = null;
+        foreach (string path in Directory.EnumerateFiles(directory, Prefix + "*.json"))
+        {
+            string name = Path.GetFileNameWithoutExtension(path);
+            if (name.Length != Prefix.Length + 64)
+                throw new InvalidDataException("Invalid saved run result filename.");
+            byte[] journalHash;
+            try
+            {
+                journalHash = Convert.FromHexString(name[Prefix.Length..]);
+            }
+            catch (FormatException error)
+            {
+                throw new InvalidDataException("Invalid saved run result filename.", error);
+            }
+            var saved = Load(directory, plan, journalHash)!;
+            if (
+                latest is not null
+                && saved.CommittedEventCount == latest.CommittedEventCount
+                && !saved.JournalCommitHash.AsSpan().SequenceEqual(latest.JournalCommitHash)
+            )
+                throw new InvalidDataException(
+                    "Saved run results have conflicting latest commits."
+                );
+            if (latest is null || saved.CommittedEventCount > latest.CommittedEventCount)
+                latest = saved;
+        }
+        return latest;
+    }
+
+    public static string Regenerate(string directory)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(directory);
+        using var runLock = new FileStream(
+            Path.Combine(directory, "run.lock"),
+            FileMode.OpenOrCreate,
+            FileAccess.ReadWrite,
+            FileShare.None
+        );
+        RunPlan plan = RunPlan.Read(Path.Combine(directory, "plan.json"));
+        SavedRunResults saved =
+            LoadLatest(directory, plan)
+            ?? throw new FileNotFoundException("No saved run results exist.", directory);
+        byte[] report = RunReport.Generate(
+            plan,
+            saved.Data,
+            saved.BoardCommitHash,
+            saved.JournalCommitHash,
+            saved.Status,
+            saved.Reason
+        );
+        return PublishReport(directory, saved, report);
+    }
+
+    internal static string PublishReport(string directory, SavedRunResults saved, byte[] report)
+    {
+        string path = Path.Combine(directory, "report.json");
+        if (saved.HistoricalReportHash is { } originalHash)
+        {
+            if (File.Exists(path))
+            {
+                using var source = File.OpenRead(path);
+                if (!SHA256.HashData(source).AsSpan().SequenceEqual(originalHash))
+                    throw new InvalidDataException(
+                        "Historical final report has changed since recovery."
+                    );
+            }
+            path = Path.Combine(
+                directory,
+                "report.recovered-" + Convert.ToHexString(saved.JournalCommitHash) + ".json"
+            );
+        }
+        else if (saved.Status != RunStatus.Succeeded)
+            path = Path.Combine(
+                directory,
+                "report.saved-" + Convert.ToHexString(saved.JournalCommitHash) + ".json"
+            );
+        ReportPublisher.Publish(path, report);
+        ReportPublisher.Publish(
+            Path.ChangeExtension(path, ".md"),
+            RunReportMarkdown.Generate(report, Path.GetFileName(path))
+        );
+        return path;
+    }
+
+    internal static byte[] CheckHistoricalReport(string path, byte[] reconstructed)
+    {
+        byte[] original = File.ReadAllBytes(path);
+        try
+        {
+            var observed = Comparable(original);
+            if (JsonNode.DeepEquals(observed, Comparable(reconstructed)))
+                return SHA256.HashData(original);
+        }
+        catch (Exception error)
+            when (error
+                    is JsonException
+                        or InvalidOperationException
+                        or FormatException
+                        or OverflowException
+                        or ArgumentException
+            )
+        {
+            throw new InvalidDataException("Historical final report is malformed.", error);
+        }
+        throw new InvalidDataException(
+            "Historical final report differs from replayed measurements."
+        );
+
+        static JsonObject Comparable(byte[] bytes)
+        {
+            var root =
+                JsonNode.Parse(bytes) as JsonObject
+                ?? throw new InvalidDataException("Expected a final report.");
+            if (!root.Remove("timingTotals") || root["presets"] is not JsonArray presets)
+                throw new InvalidDataException("Incomplete historical report.");
+            RemoveAttemptTimes(root);
+            foreach (var preset in presets)
+            {
+                if (preset?["strategies"] is not JsonArray strategies)
+                    throw new InvalidDataException("Missing strategy reports.");
+                foreach (var strategy in strategies)
+                    RemoveAttemptTimes(strategy);
+            }
+            return root;
+        }
+
+        static void RemoveAttemptTimes(JsonNode? entry)
+        {
+            if (entry?["attempts"] is not JsonObject attempts)
+                throw new InvalidDataException("Missing attempt report.");
+            foreach (
+                string name in new[]
+                {
+                    "unknownElapsed",
+                    "preparationSeconds",
+                    "playSeconds",
+                    "allPreparationSeconds",
+                    "allPlaySeconds",
+                    "failedPreparationSeconds",
+                    "failedPlaySeconds",
+                    "interruptedPreparationSeconds",
+                    "interruptedPlaySeconds",
+                }
+            )
+                if (!attempts.Remove(name))
+                    throw new InvalidDataException(
+                        "Historical report lacks attempt timing fields."
+                    );
+        }
+    }
+
+    private static void Encode(Stream stream, SavedRunResults saved)
+    {
+        stream.Write("{\"format\":\"schaleim-run-results/v1\",\"payload\":"u8);
+        using var hash = SHA256.Create();
+        using (
+            var payload = new CryptoStream(stream, hash, CryptoStreamMode.Write, leaveOpen: true)
+        )
+            JsonSerializer.Serialize(payload, saved, Json);
+        stream.Write(",\"checksum\":\""u8);
+        stream.Write(System.Text.Encoding.ASCII.GetBytes(Convert.ToHexString(hash.Hash!)));
+        stream.Write("\"}"u8);
+    }
+
+    private static SavedRunResults Decode(ReadOnlySpan<byte> bytes)
+    {
+        try
+        {
+            ReadOnlySpan<byte> payload = ReadPayload(bytes, out string format, out string checksum);
+            if (format != Format)
+                throw new InvalidDataException("Unsupported saved run result format.");
+            byte[] expected = Convert.FromHexString(checksum);
+            if (
+                expected.Length != 32
+                || !CryptographicOperations.FixedTimeEquals(expected, SHA256.HashData(payload))
+            )
+                throw new InvalidDataException("Saved run result checksum differs.");
+            return JsonSerializer.Deserialize<SavedRunResults>(payload, Json)
+                ?? throw new InvalidDataException("Saved run result payload is empty.");
+        }
+        catch (InvalidDataException)
+        {
+            throw;
+        }
+        catch (Exception error)
+            when (error
+                    is JsonException
+                        or FormatException
+                        or KeyNotFoundException
+                        or ArgumentException
+                        or InvalidOperationException
+                        or OverflowException
+            )
+        {
+            throw new InvalidDataException("Saved run result is malformed.", error);
+        }
+    }
+
+    private static ReadOnlySpan<byte> ReadPayload(
+        ReadOnlySpan<byte> envelope,
+        out string format,
+        out string checksum
+    )
+    {
+        var reader = new Utf8JsonReader(envelope);
+        if (!reader.Read() || reader.TokenType != JsonTokenType.StartObject)
+            throw new InvalidDataException("Saved run result envelope is not an object.");
+        ReadOnlySpan<byte> payload = default;
+        format = string.Empty;
+        checksum = string.Empty;
+        bool hasFormat = false,
+            hasChecksum = false;
+        while (reader.Read() && reader.TokenType != JsonTokenType.EndObject)
+        {
+            if (reader.TokenType != JsonTokenType.PropertyName)
+                throw new InvalidDataException("Saved run result envelope is malformed.");
+            string name = reader.GetString()!;
+            if (!reader.Read())
+                throw new InvalidDataException("Saved run result envelope is incomplete.");
+            switch (name)
+            {
+                case "format":
+                    if (hasFormat || reader.TokenType != JsonTokenType.String)
+                        throw new InvalidDataException("Saved run result format is malformed.");
+                    format = reader.GetString()!;
+                    hasFormat = true;
+                    break;
+                case "payload":
+                    if (!payload.IsEmpty || reader.TokenType != JsonTokenType.StartObject)
+                        throw new InvalidDataException("Saved run result payload is malformed.");
+                    long start = reader.TokenStartIndex;
+                    reader.Skip();
+                    payload = envelope.Slice(
+                        (int)start,
+                        checked((int)(reader.BytesConsumed - start))
+                    );
+                    break;
+                case "checksum":
+                    if (hasChecksum || reader.TokenType != JsonTokenType.String)
+                        throw new InvalidDataException("Saved run result checksum is malformed.");
+                    checksum = reader.GetString()!;
+                    hasChecksum = true;
+                    break;
+                default:
+                    throw new InvalidDataException(
+                        "Saved run result envelope has an unknown field."
+                    );
+            }
+        }
+        if (
+            reader.TokenType != JsonTokenType.EndObject
+            || reader.Read()
+            || !hasFormat
+            || !hasChecksum
+            || payload.IsEmpty
+        )
+            throw new InvalidDataException("Saved run result envelope is incomplete.");
+        return payload;
+    }
+
+    private static unsafe SavedRunResults ReadBounded(string path)
+    {
+        using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+        if (file.Length < 1 || file.Length > int.MaxValue)
+            throw new InvalidDataException("Invalid saved run result size.");
+        using var mapping = MemoryMappedFile.CreateFromFile(
+            file,
+            null,
+            0,
+            MemoryMappedFileAccess.Read,
+            HandleInheritability.None,
+            leaveOpen: true
+        );
+        using var view = mapping.CreateViewAccessor(0, file.Length, MemoryMappedFileAccess.Read);
+        byte* pointer = null;
+        try
+        {
+            view.SafeMemoryMappedViewHandle.AcquirePointer(ref pointer);
+            return Decode(
+                new ReadOnlySpan<byte>(pointer + view.PointerOffset, checked((int)file.Length))
+            );
+        }
+        finally
+        {
+            if (pointer is not null)
+                view.SafeMemoryMappedViewHandle.ReleasePointer();
+        }
+    }
+
+    private static void Validate(RunPlan plan, SavedRunResults saved)
+    {
+        if (
+            saved.CommittedEventCount < 0
+            || (
+                saved.HistoricalReportHash is not null
+                && (saved.HistoricalReportHash.Length != 32 || saved.Status != RunStatus.Succeeded)
+            )
+            || saved.BoardCommitHash is not { Length: 32 }
+            || saved.JournalCommitHash is not { Length: 32 }
+            || saved.Data is null
+            || saved.Data.PlanIdentity is not { Length: 32 }
+            || !saved.Data.PlanIdentity.AsSpan().SequenceEqual(plan.Identity)
+            || saved.Data.Games is null
+            || saved.Data.Attempts is null
+            || saved.Data.Segments is null
+        )
+            throw new InvalidDataException("Saved run results do not match this plan or status.");
+        try
+        {
+            _ = RunReport.Validate(
+                plan,
+                saved.Data,
+                saved.BoardCommitHash,
+                saved.JournalCommitHash,
+                saved.Status,
+                saved.Reason
+            );
+        }
+        catch (Exception error)
+            when (error is ArgumentException or InvalidOperationException or OverflowException)
+        {
+            throw new InvalidDataException("Saved run result data is invalid.", error);
+        }
+    }
+
+    private static string FileName(ReadOnlySpan<byte> hash) =>
+        Prefix + Convert.ToHexString(hash) + ".json";
+}

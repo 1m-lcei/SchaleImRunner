@@ -1,0 +1,26 @@
+<Project>
+  <PropertyGroup>
+    <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
+    <CentralPackageTransitivePinningEnabled>true</CentralPackageTransitivePinningEnabled>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageVersion Include="ConsoleAppFramework" Version="5.8.1" />
+    <PackageVersion Include="Microsoft.Extensions.DependencyInjection" Version="11.0.0" />
+    <PackageVersion Include="TUnit" Version="1.88.0" />
+    <PackageVersion Include="ZLogger" Version="2.6.2" />
+  </ItemGroup>
+
+  <!-- Dependencies of ZLogger, shared by the runner and both test projects. -->
+  <ItemGroup>
+    <PackageVersion Include="Microsoft.Extensions.Logging" Version="11.0.0" />
+    <PackageVersion Include="System.IO.Hashing" Version="11.0.0" />
+    <PackageVersion Include="Utf8StringInterpolation" Version="1.3.2" />
+  </ItemGroup>
+
+  <!-- Code coverage dependencies. MTP 2.5.3 telemetry uses the Application Insights 2.x TrackEvent overload. -->
+  <ItemGroup>
+    <PackageVersion Include="Microsoft.DiaSymReader" Version="3.0.0" />
+    <PackageVersion Include="Microsoft.Extensions.DependencyModel" Version="11.0.0" />
+  </ItemGroup>
+</Project>

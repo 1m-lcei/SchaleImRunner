@@ -123,31 +123,28 @@ public static class RunResultStore
 
     internal static string PublishReport(string directory, SavedRunResults saved, byte[] report)
     {
-        string path = Path.Combine(directory, "report.json");
+        string reportName = "report";
         if (saved.HistoricalReportHash is { } originalHash)
         {
-            if (File.Exists(path))
+            string historicalPath = Path.Combine(directory, "report.json");
+            if (File.Exists(historicalPath))
             {
-                using var source = File.OpenRead(path);
+                using var source = File.OpenRead(historicalPath);
                 if (!SHA256.HashData(source).AsSpan().SequenceEqual(originalHash))
                     throw new InvalidDataException(
                         "Historical final report has changed since recovery."
                     );
             }
-            path = Path.Combine(
-                directory,
-                "report.recovered-" + Convert.ToHexString(saved.JournalCommitHash) + ".json"
-            );
+            reportName += ".recovered-" + Convert.ToHexString(saved.JournalCommitHash);
         }
         else if (saved.Status != RunStatus.Succeeded)
-            path = Path.Combine(
-                directory,
-                "report.saved-" + Convert.ToHexString(saved.JournalCommitHash) + ".json"
-            );
+            reportName += ".saved-" + Convert.ToHexString(saved.JournalCommitHash);
+        string jsonName = reportName + ".json";
+        string path = Path.Combine(directory, jsonName);
         ReportPublisher.Publish(path, report);
         ReportPublisher.Publish(
-            Path.ChangeExtension(path, ".md"),
-            RunReportMarkdown.Generate(report, Path.GetFileName(path))
+            Path.Combine(directory, reportName + ".md"),
+            RunReportMarkdown.Generate(report, jsonName)
         );
         return path;
     }

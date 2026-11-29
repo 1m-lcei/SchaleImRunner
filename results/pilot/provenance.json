@@ -1,0 +1,155 @@
+{
+  "format": "schaleim-public-provenance/v1",
+  "runId": "261eca02-295e-468e-8ab9-f3bb8f2340ce",
+  "sourceCommit": "33afdabf68a7262a3eb620260ada5c3cc7b8733a",
+  "sdk": "11.0.100",
+  "nugetPackages": [
+    "ConsoleAppFramework/5.8.1",
+    "Microsoft.Extensions.DependencyInjection/11.0.0",
+    "Microsoft.Extensions.Logging/11.0.0",
+    "System.IO.Hashing/11.0.0",
+    "Utf8StringInterpolation/1.3.2",
+    "ZLogger/2.6.2"
+  ],
+  "configuration": "Release",
+  "runnerSha256": "665faa947b604ac834d6b24a27e0a5b1652afd65e96552c4fdba53910482f1fb",
+  "openingBooks": "data/opening-books/depth4",
+  "manifestSha256": "0e157a317825ff3e015cfd0533d90cf19929ed96fd052603580b10239ff66a2d",
+  "bookFilesSha256": {
+    "PS09-C06-d4.book.json": "577bd06f455eb032bae390ae1a05b3630817c3a8fb24e4d2c4b5ae29b0d393ca",
+    "PS09-G10-d4.book.json": "00482cedc0bd5164a1869049dc054aede28f919fe78775f5ba6cab727410a623",
+    "PS09-L08-d4.book.json": "d09dc3eb02fcff95a59ba018feae987698db8a910494436cba370434a1847fa4",
+    "PS09-P01-d4.book.json": "1bd15f97e50b22dd292c9db59808b327a3002ce69dc46144c1a9097a38e19fa9",
+    "PS10-C06-d4.book.json": "037aa2a35e275705430b448b7ca1d067198661eaf82cbcf654fd40ff3360cd60",
+    "PS10-G10-d4.book.json": "8b1c570c6c834794df84e9b2d47da7216ae2a34510ffc3c281c3df4fcf4ae3cc",
+    "PS10-L08-d4.book.json": "ff9f895320a7f53a440ce6b547a58626ff47b101c704c1ca290b8f0f649c9cb0",
+    "PS10-P01-d4.book.json": "531087c9331e7e65578fc94ad53ff55344f4e4d6a5988f67052eeba6487be469",
+    "PS11-C06-d4.book.json": "e4884939324615bafdd4d0605a40f6a5b6bab51f8a92d5a8839d77b349097868",
+    "PS11-G10-d4.book.json": "61963b6e04d55d1428512854aa1112c8acc4d848d1c37131900272676c7c65c1",
+    "PS11-L08-d4.book.json": "df0005a446b66678dd618adbc95c805aa1ab07ee2bd1f1050a2d5f88ab2b278c",
+    "PS11-P01-d4.book.json": "db0dd3f5320650f7167fffbf1b3e3abede69941fb95224f84158d7e296f85a06",
+    "PS13-C06-d4.book.json": "b3b729c6ace280859429700163ed57eba4f03f866bad96446acb400daee7acde",
+    "PS13-G10-d4.book.json": "76893e059868b94a06e5f01d8010b51024cf5f1e469d5a96011233a8ec09cd32",
+    "PS13-L08-d4.book.json": "13fc3eb7d97f49262a95ec85f098f259a94d47eba38e4c981df1f3a82102d6cb",
+    "PS13-P01-d4.book.json": "675a33bf44a6ccf7422275139ebb095868e8544c994d6846c24211a8b0933a56",
+    "PS17-C06-d4.book.json": "c4060d004b87fe4e3a9610a9191169805198f5f455b1c89963f519ada8e3dcf5",
+    "PS17-G10-d4.book.json": "393a815bb00e5e36986b746bd80c8d916f5e1435d556780c9cd9372d5d29b7d5",
+    "PS17-L08-d4.book.json": "8edc868e22bc797ceb48c252c016623bc06d1c9f8add0794b835aaec5f49af20",
+    "PS17-P01-d4.book.json": "025b80ef6c686c752884e6dc96c01d355ea49c91538ec38975b55fd9fe373a0e",
+    "PS18-C06-d4.book.json": "50e17fce27e9e0f81eea5138bc5fea6fcc710200eee34a0e665471a6ac64ab4c",
+    "PS18-G10-d4.book.json": "1ec1997f0d622e2b1b5038f08f87fca31cc641190754ecc4cf29a5bd3fe37fbc",
+    "PS18-L08-d4.book.json": "152a20380e76037c2ffce4a8dc995910c0b48b0f536e35d70c9c995f2223f8d2",
+    "PS18-P01-d4.book.json": "1ef27b4fb6a03cc5fb8f43f1788a47bd50268d4a4c39659cb3da9eba33e0b737",
+    "PS20-C06-d4.book.json": "ab5b8acf3bf149b7d61673c300b92e7435f7efcc64e9df0931f1174bd4682b42",
+    "PS20-G10-d4.book.json": "a7b3a4a4307e0f92880f02fd05e38a53f15f5a3970d60a8bf927ca0505631299",
+    "PS20-L08-d4.book.json": "0c9056a2836fb87fb2ca9c8de266a44a2c0c6f9d63030347eab3c877f994caf7",
+    "PS20-P01-d4.book.json": "51af8ff50088a223ef36c97962ac031c3ed657d8ba6b9f39f9b77eb9131919ab"
+  },
+  "verifyBooks": {
+    "startedUtc": "2026-11-29T05:09:24.587616+00:00",
+    "endedUtc": "2026-11-29T05:11:09.618329+00:00",
+    "exitCode": 0,
+    "logsSha256": {
+      "stdout.jsonl": "a7a741a2477e2c23a6a349ed1b1f5c6c4d2b09432bb383215f3f45369ed07cbb",
+      "stderr.jsonl": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    }
+  },
+  "buildReceiptSha256": "3565ccf328ac69321e0181409239efdf4d9847998b75a8e0e53e4ce81ac91107",
+  "rawFilesSha256": {
+    "plan.json": "ebb92c75b090ac2ee7f5d72e0c6f5380e280aa13aa060838bb9dce011a54c697",
+    "boards.bin": "29dd41c57434e54ce75bad04681e26e15c98e6b1e4f18166c78865286e4d3e24",
+    "events.bin": "b8dd5b11a58289bc65b1ae988f24ad864ea99e1c4934a4073126e3dc075b9963",
+    "report.json": "785c5b53ab4beac70eaeffb02aa59a15e81a7e25671de2049fd0eefdfe6d5ce8",
+    "result-F5743328BC7CEDCFF2FE04F6FA7ADA33953F71E5BB2C5E66D51EE2C064C21E2D.json": "84a82e062da5009886263f5ebf102f659866eadacaedd1a51d2fc4b243431f58"
+  },
+  "reportRegeneration": {
+    "exitCode": 0,
+    "logsSha256": {
+      "stdout.jsonl": "e955e3e8a3c0fe64568d5cf9d0b08b08cb0dacb0a6af8b5bae9729d2a4f69a91",
+      "stderr.jsonl": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    }
+  },
+  "invocations": [
+    {
+      "operation": "run",
+      "options": {
+        "workers": 8,
+        "continuation-roots": 2,
+        "process-memory-gib": 16,
+        "device": "cuda",
+        "time-limit-seconds": 0,
+        "seed": 202611290500,
+        "boards": 500,
+        "presets": "PS09,PS10,PS11,PS13,PS17,PS18,PS20",
+        "strategies": "G10,C06,P01,L06,L08,L15,H11",
+        "active-games": 64
+      },
+      "startedUtc": "2026-11-29T05:11:09.809772+00:00",
+      "endedUtc": "2026-11-29T05:11:46.565649+00:00",
+      "exitCode": 0,
+      "status": "Succeeded",
+      "reason": "None",
+      "runtime": ".NET 11.0.0",
+      "os": "Windows 10.0.26300",
+      "architecture": "AMD64",
+      "cpu": "AMD Ryzen 7 9700X 8-Core Processor",
+      "gpuInventoryNameDriver": [
+        "NVIDIA GeForce RTX 5070, 621.40"
+      ],
+      "cuda": {
+        "Executions": 38,
+        "CpuSelections": 628,
+        "UnsupportedRequests": 0,
+        "UnavailableRequests": 0,
+        "CapacityRejections": 0
+      },
+      "replayedEvents": 0,
+      "verifiedSelections": false,
+      "bookHits": 56000,
+      "bookMisses": 138956,
+      "logsSha256": {
+        "stdout.jsonl": "b58761e78f5e8c8e6e43ffc593740d144e67553a1cce45a94458e16a4dfd1a8d",
+        "stderr.jsonl": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "buildReceiptSha256": "3565ccf328ac69321e0181409239efdf4d9847998b75a8e0e53e4ce81ac91107"
+    },
+    {
+      "operation": "verify",
+      "options": {
+        "workers": 8,
+        "continuation-roots": 2,
+        "process-memory-gib": 16,
+        "device": "cuda",
+        "time-limit-seconds": 0
+      },
+      "startedUtc": "2026-11-29T05:11:47.047450+00:00",
+      "endedUtc": "2026-11-29T05:13:49.213309+00:00",
+      "exitCode": 0,
+      "status": "Succeeded",
+      "reason": "None",
+      "runtime": ".NET 11.0.0",
+      "os": "Windows 10.0.26300",
+      "architecture": "AMD64",
+      "cpu": "AMD Ryzen 7 9700X 8-Core Processor",
+      "gpuInventoryNameDriver": [
+        "NVIDIA GeForce RTX 5070, 621.40"
+      ],
+      "cuda": {
+        "Executions": 58,
+        "CpuSelections": 813,
+        "UnsupportedRequests": 0,
+        "UnavailableRequests": 0,
+        "CapacityRejections": 0
+      },
+      "replayedEvents": 887092,
+      "verifiedSelections": true,
+      "bookHits": 0,
+      "bookMisses": 0,
+      "logsSha256": {
+        "stdout.jsonl": "6ccc2f787f2ebd3033726409da17332c49f9a52d2c484bd304eb42717237e302",
+        "stderr.jsonl": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "buildReceiptSha256": "3565ccf328ac69321e0181409239efdf4d9847998b75a8e0e53e4ce81ac91107"
+    }
+  ]
+}

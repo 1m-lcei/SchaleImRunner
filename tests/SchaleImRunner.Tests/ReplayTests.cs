@@ -259,6 +259,15 @@ public class ReplayTests
         byte[] terminal = RunEvents.Encode(
             RunEvents.Terminal(key, segment, cursor.Controller.State, cursor.Memory)
         );
+        var failure = RunEvents.Encode(
+            RunEvents.Failure(
+                key,
+                segment,
+                new PublicState(preset),
+                PolicyMemory.Create(key.Strategy),
+                RunStopReason.DeviceFailure
+            )
+        );
         byte[] wrongKey = events[0].ToArray();
         BinaryPrimitives.WriteInt32LittleEndian(wrongKey.AsSpan(28), 1);
         byte[] wrongHash = events[1].ToArray();
@@ -268,6 +277,13 @@ public class ReplayTests
         byte[][][] invalid =
         [
             [wrongKey],
+            [events[0], failure, events[1]],
+            [events[0], failure, failure],
+            [
+                events[0],
+                failure,
+                RunEvents.Encode(RunEvents.Stopped(segment, RunStopReason.Cancelled)),
+            ],
             [events[1]],
             [events[0], events[1], events[1]],
             [events[0], wrongHash],

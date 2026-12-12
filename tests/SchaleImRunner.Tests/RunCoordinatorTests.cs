@@ -650,6 +650,62 @@ public class RunCoordinatorTests
         );
     }
 
+    [Test]
+    public async Task VerifyHonorsFailedStopEvenWithoutResults()
+    {
+        using var directory = new RunDirectory();
+        var plan = new RunPlan(42, [Rows], [StrategyId.P01], 1);
+        var coordinator = Coordinator();
+        Success(await coordinator.ExecuteAsync(directory.Path, plan, Options(1)));
+        foreach (string path in Directory.GetFiles(directory.Path, "result-*.json"))
+            File.Delete(path);
+        File.Delete(Path.Combine(directory.Path, "report.json"));
+        File.Delete(Path.Combine(directory.Path, "report.md"));
+        using (
+            var journal = new EventJournalFactory(
+                NullLogger<EventJournal>.Instance,
+                TimeProvider.System
+            ).Resume(Path.Combine(directory.Path, "events.bin"), plan.Identity)
+        )
+        {
+            journal.Append(
+                RunEvents.Encode(RunEvents.Stopped(Guid.NewGuid(), RunStopReason.DeviceFailure))
+            );
+            journal.Commit();
+        }
+        var failed = await coordinator.VerifyAsync(directory.Path, Options(1));
+        Check(
+            failed.Status == RunStatus.Failed && failed.Reason == RunStopReason.DeviceFailure,
+            "Verify promoted a failed stop."
+        );
+        Success(await coordinator.ExecuteAsync(directory.Path, plan, Options(1), resume: true));
+        Success(await coordinator.VerifyAsync(directory.Path, Options(1)));
+    }
+
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task VerifyRejectsContradictorySavedStop(bool changeSegment)
+    {
+        using var directory = new RunDirectory();
+        var plan = new RunPlan(42, [Rows], [StrategyId.P01], 1);
+        var coordinator = Coordinator();
+        Success(await coordinator.ExecuteAsync(directory.Path, plan, Options(1)));
+        var saved = RunResultStore.LoadLatest(directory.Path, plan)!;
+        foreach (string path in Directory.GetFiles(directory.Path, "result-*.json"))
+            File.Delete(path);
+        if (changeSegment)
+            saved.Data.Segments[0] = saved.Data.Segments[0] with
+            {
+                Reason = RunStopReason.DeviceFailure,
+            };
+        else
+            saved = saved with { Reason = RunStopReason.DeviceFailure, Status = RunStatus.Failed };
+        RunResultStore.Save(directory.Path, plan, saved);
+        var outcome = await coordinator.VerifyAsync(directory.Path, Options(1));
+        Check(outcome.Reason == RunStopReason.CorruptJournal, "Saved stop differs from journal.");
+    }
+
     private static RunOptions Options(int workers) => new() { Workers = workers, ActiveGames = 4 };
 
     private static RunCoordinator Coordinator(EventJournalFactory? journals = null) =>

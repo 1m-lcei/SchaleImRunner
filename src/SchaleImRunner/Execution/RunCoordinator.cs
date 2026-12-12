@@ -265,13 +265,10 @@ public sealed class RunCoordinator(
             await cpu.DisposeAsync().ConfigureAwait(false);
             if (!cpu.Broker.CleanupSnapshot.IsOwnerClear)
                 ThrowHelper.ThrowIfInvalidOperation("Policy owners did not stop.");
-            if (
-                previousResults?.CommittedEventCount == journal.Count
-                && previousResults.Status != RunStatus.Succeeded
-            )
+            if (replay.EndsWithStop && replay.LastStopReason != RunStopReason.None)
             {
                 if (verifyOnly)
-                    return new(previousResults.Status, previousResults.Reason);
+                    return new(RunEvents.StatusFor(replay.LastStopReason), replay.LastStopReason);
                 journal.Append(
                     RunEvents.Encode(RunEvents.Stopped(Guid.NewGuid(), RunStopReason.None))
                 );

@@ -55,6 +55,7 @@ public sealed class ReplaySnapshot
     public long StoppedSegmentCount { get; }
     public RunStopReason LastStopReason { get; }
     public IReadOnlyList<GameAttempt> Attempts { get; internal init; } = [];
+    internal bool EndsWithStop { get; init; }
 }
 
 public static class RunReplay
@@ -90,7 +91,9 @@ public static class RunReplay
         var evaluators = new PolicyEvaluator[plan.Presets.Length];
         for (int i = 0; i < evaluators.Length; i++)
             evaluators[i] = new PolicyEvaluator(plan.Presets[i], policies.Broker);
-        var segments = new HashSet<Guid>();
+        var segments = new Dictionary<Guid, RunStopReason?>();
+        var active = new HashSet<GameKey>();
+        RunStopReason? failure = null;
         Guid segment = Guid.Empty;
         bool stopped = false;
         long records = 0,
@@ -108,13 +111,22 @@ public static class RunReplay
             RunEvent value = RunEvents.Decode(bytes.Span);
             if (value.Segment != segment)
             {
-                if (!segments.Add(value.Segment))
+                if (!segments.TryAdd(value.Segment, null))
                     throw new InvalidDataException("A closed segment reappeared in the journal.");
                 segment = value.Segment;
                 stopped = false;
+                active.Clear();
+                failure = null;
             }
             if (stopped)
                 throw new InvalidDataException("A stopped segment contains additional events.");
+            if (
+                failure is { } cause
+                && (value.Kind != RunEventKind.SegmentStopped || value.Reason != cause)
+            )
+                throw new InvalidDataException(
+                    "Game failure must end its segment with the same reason."
+                );
             records++;
             if (value.Kind == RunEventKind.SegmentStopped)
             {
@@ -125,15 +137,16 @@ public static class RunReplay
                 stopped = true;
                 stoppedSegments++;
                 lastStop = value.Reason;
-                foreach (var pair in attempts.Where(a => a.Key.Item2 == segment).ToArray())
-                    if (!pair.Value.Completed && pair.Value.Reason == RunStopReason.Interrupted)
-                        attempts[pair.Key] = pair.Value with
-                        {
-                            Reason =
-                                RunEvents.StatusFor(value.Reason) == RunStatus.Failed
-                                    ? RunStopReason.Cancelled
-                                    : value.Reason,
-                        };
+                segments[segment] = value.Reason;
+                var interrupted =
+                    RunEvents.StatusFor(value.Reason) == RunStatus.Failed
+                        ? RunStopReason.Cancelled
+                        : value.Reason;
+                foreach (var key in active)
+                    attempts[(key, segment)] = attempts[(key, segment)] with
+                    {
+                        Reason = interrupted,
+                    };
                 continue;
             }
             ValidateKey(plan, value.Key);
@@ -147,10 +160,13 @@ public static class RunReplay
                     "Each game attempt must start or resume exactly once in its segment."
                 );
             if (firstInAttempt)
+            {
+                active.Add(value.Key);
                 attempts.Add(
                     attemptKey,
                     new(value.Key, segment, false, RunStopReason.Interrupted, null, null)
                 );
+            }
             try
             {
                 if (value.Kind == RunEventKind.GameStarted)
@@ -191,6 +207,8 @@ public static class RunReplay
                 {
                     ValidateSnapshot(value, current);
                     failures++;
+                    failure = value.Reason;
+                    active.Remove(value.Key);
                     attempts[attemptKey] = attempts[attemptKey] with { Reason = value.Reason };
                     continue;
                 }
@@ -203,6 +221,7 @@ public static class RunReplay
                             "Terminal recovery or cost invariant failed."
                         );
                     current.Terminal = true;
+                    active.Remove(value.Key);
                     current.Controller.ReleaseCompletedBoard();
                     attempts[attemptKey] = attempts[attemptKey] with
                     {
@@ -293,6 +312,7 @@ public static class RunReplay
             ValidateSavedPrefix(saved.Data);
         return new(games, records, failures, stoppedSegments, lastStop, plan.IdentityMemory)
         {
+            EndsWithStop = stopped,
             Attempts = attempts.Values.ToArray(),
         };
 
@@ -302,7 +322,10 @@ public static class RunReplay
                 data.Games.Length != games.Count
                 || data.Attempts.Length != attempts.Count
                 || data.HistoricalFailures != failures
-                || data.Segments.Any(s => !segments.Contains(s.Segment))
+                || (stopped ? saved!.Reason != lastStop : saved!.Status != RunStatus.Succeeded)
+                || data.Segments.Any(s =>
+                    !segments.TryGetValue(s.Segment, out var reason) || reason != s.Reason
+                )
             )
                 throw new InvalidDataException(
                     "Saved result counts or segments differ from the committed prefix."

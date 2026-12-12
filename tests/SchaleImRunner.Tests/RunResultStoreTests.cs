@@ -125,6 +125,26 @@ public class RunResultStoreTests
     }
 
     [Test]
+    public async Task VerifiedOlderResultStillDetectsChangedPayload()
+    {
+        using var directory = new RunDirectory();
+        var plan = Plan();
+        string path = RunResultStore.Save(directory.Path, plan, Results(plan, 2, "old"u8));
+        RunResultStore.Save(directory.Path, plan, Results(plan, 10000, "new"u8));
+        for (int i = 0; i < 2; i++)
+            await Assert
+                .That(RunResultStore.LoadLatest(directory.Path, plan)!.CommittedEventCount)
+                .IsEqualTo(10000L);
+        await Assert.That(File.Exists(path + ".verified")).IsTrue();
+        var bytes = File.ReadAllBytes(path);
+        bytes[^2] ^= 1;
+        File.WriteAllBytes(path, bytes);
+        await Assert
+            .That(() => RunResultStore.LoadLatest(directory.Path, plan))
+            .Throws<InvalidDataException>();
+    }
+
+    [Test]
     public async Task LoadRejectsEnvelopePropertiesWithWrongJsonTypes()
     {
         using var directory = new RunDirectory();

@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using System.IO.MemoryMappedFiles;
 using System.Security.Cryptography;
 using System.Text.Json;
@@ -54,7 +55,17 @@ public static class RunResultStore
         string path = Path.Combine(directory, FileName(journalHash));
         if (!File.Exists(path))
             return null;
-        var saved = ReadBounded(path);
+        using var file = File.OpenRead(path);
+        return ReadValidated(file, plan, journalHash);
+    }
+
+    private static SavedRunResults ReadValidated(
+        FileStream file,
+        RunPlan plan,
+        ReadOnlySpan<byte> journalHash
+    )
+    {
+        var saved = ReadBounded(file);
         Validate(plan, saved);
         if (!saved.JournalCommitHash.AsSpan().SequenceEqual(journalHash))
             throw new InvalidDataException("Saved run result journal hash differs from its name.");
@@ -68,8 +79,14 @@ public static class RunResultStore
         if (!Directory.Exists(directory))
             return null;
         SavedRunResults? latest = null;
-        foreach (string path in Directory.EnumerateFiles(directory, Prefix + "*.json"))
+        // Size is only a hint. Commit count and hash always decide which snapshot wins.
+        foreach (
+            var file in new DirectoryInfo(directory)
+                .EnumerateFiles(Prefix + "*.json")
+                .OrderByDescending(f => f.Length)
+        )
         {
+            string path = file.FullName;
             string name = Path.GetFileNameWithoutExtension(path);
             if (name.Length != Prefix.Length + 64)
                 throw new InvalidDataException("Invalid saved run result filename.");
@@ -82,7 +99,12 @@ public static class RunResultStore
             {
                 throw new InvalidDataException("Invalid saved run result filename.", error);
             }
-            var saved = Load(directory, plan, journalHash)!;
+            var saved = latest is null
+                ? Load(directory, plan, journalHash)
+                    ?? throw new InvalidDataException("Missing canonical result filename.")
+                : LoadCandidate(path, plan, journalHash, latest.CommittedEventCount);
+            if (saved is null)
+                continue;
             if (
                 latest is not null
                 && saved.CommittedEventCount == latest.CommittedEventCount
@@ -95,6 +117,75 @@ public static class RunResultStore
                 latest = saved;
         }
         return latest;
+    }
+
+    // Cache only validated older snapshots. A hit still hashes the whole file and binds it to
+    // this plan, filename, validation version and count. Ties always take the full validation path.
+    private static SavedRunResults? LoadCandidate(
+        string path,
+        RunPlan plan,
+        byte[] journalHash,
+        long latestCount
+    )
+    {
+        using var file = File.OpenRead(path);
+        string index = path + ".verified";
+        Span<byte> receipt = stackalloc byte[40];
+        try
+        {
+            if (File.Exists(index))
+            {
+                using var input = File.OpenRead(index);
+                if (input.Length == receipt.Length)
+                {
+                    input.ReadExactly(receipt);
+                    long count = BinaryPrimitives.ReadInt64LittleEndian(receipt);
+                    if (
+                        count >= 0
+                        && count < latestCount
+                        && receipt[8..].SequenceEqual(Stamp(file, plan, journalHash, count))
+                    )
+                        return null;
+                }
+            }
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        { /* Optional cache miss. */
+        }
+        var saved = ReadValidated(file, plan, journalHash);
+        if (saved.CommittedEventCount < latestCount)
+        {
+            BinaryPrimitives.WriteInt64LittleEndian(receipt, saved.CommittedEventCount);
+            Stamp(file, plan, journalHash, saved.CommittedEventCount).CopyTo(receipt[8..]);
+            try
+            {
+                using var output = new FileStream(
+                    index,
+                    FileMode.CreateNew,
+                    FileAccess.Write,
+                    FileShare.None
+                );
+                output.Write(receipt);
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+            { /* Results never depend on cache publication. */
+            }
+        }
+        return saved;
+    }
+
+    private static byte[] Stamp(FileStream file, RunPlan plan, byte[] journalHash, long count)
+    {
+        file.Position = 0;
+        Span<byte> fields = stackalloc byte[8 + 32 * 3];
+        BinaryPrimitives.WriteInt64LittleEndian(fields, count);
+        plan.Identity.CopyTo(fields[8..]);
+        journalHash.CopyTo(fields[40..]);
+        SHA256.HashData(file, fields[72..]);
+        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        hash.AppendData("schaleim-result-validation/v1"u8);
+        hash.AppendData(fields);
+        return hash.GetHashAndReset();
     }
 
     public static string Regenerate(string directory)
@@ -325,9 +416,9 @@ public static class RunResultStore
         return payload;
     }
 
-    private static unsafe SavedRunResults ReadBounded(string path)
+    private static unsafe SavedRunResults ReadBounded(FileStream file)
     {
-        using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+        file.Position = 0;
         if (file.Length < 1 || file.Length > int.MaxValue)
             throw new InvalidDataException("Invalid saved run result size.");
         using var mapping = MemoryMappedFile.CreateFromFile(

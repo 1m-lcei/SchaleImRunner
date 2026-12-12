@@ -76,6 +76,8 @@ public sealed class FirstDiscoveryPlanner
 
         private readonly record struct Step(UInt128 Misses, PublicState[] HitStates);
 
+        private readonly record struct Prefix(PublicState State, UInt128 Cost);
+
         private async Task<ExactAnalysis> AnalyzeAsync(PublicState state)
         {
             token.ThrowIfCancellationRequested();
@@ -132,79 +134,71 @@ public sealed class FirstDiscoveryPlanner
                 state = state.Observe(cell, null);
             }
             int[] original = q.ToArray();
-            Score baseline = await ScoreAsync(original).ConfigureAwait(false);
+            // Every alternative starts with an unchanged prefix of the baseline miss path.
+            var prefixes = new Prefix[original.Length];
+            Score baseline = await ScoreAsync(original, prefixes, 0, baseline: true)
+                .ConfigureAwait(false);
             Score best = baseline;
             int[] bestOrder = original;
             int candidates = 1;
             foreach (int cell in Cells.Indices(parent.G))
             {
+                int existing = Array.IndexOf(original, cell);
                 for (int position = 0; position < original.Length; position++)
                 {
-                    int selectedPosition = position;
-                    int[] order = await owner
-                        .scheduler.RunAsync(
-                            (_, cancellation) =>
-                            {
-                                cancellation.ThrowIfCancellationRequested();
-                                bool contains = original.AsSpan().Contains(cell);
-                                var result = new int[original.Length + (contains ? 0 : 1)];
-                                original.AsSpan(0, selectedPosition).CopyTo(result);
-                                result[selectedPosition] = cell;
-                                int next = selectedPosition + 1;
-                                for (int i = selectedPosition; i < original.Length; i++)
-                                    if (original[i] != cell)
-                                        result[next++] = original[i];
-                                return result;
-                            },
-                            token
-                        )
-                        .ConfigureAwait(false);
-                    Score score = await ScoreAsync(order).ConfigureAwait(false);
+                    token.ThrowIfCancellationRequested();
                     candidates++;
-                    bool improves = await owner
-                        .scheduler.RunAsync(
-                            (_, cancellation) =>
-                            {
-                                cancellation.ThrowIfCancellationRequested();
-                                return score.Cost < baseline.Cost
-                                    && (
-                                        score.Cost < best.Cost
-                                        || score.Cost == best.Cost
-                                            && (
-                                                parent.Hits[score.Effective[0]]
-                                                    > parent.Hits[best.Effective[0]]
-                                                || parent.Hits[score.Effective[0]]
-                                                    == parent.Hits[best.Effective[0]]
-                                                    && LexEarlier(score.Effective, best.Effective)
-                                            )
-                                    );
-                            },
-                            token
-                        )
-                        .ConfigureAwait(false);
-                    if (improves)
-                    {
-                        best = score;
-                        bestOrder = order;
-                    }
-                    if (original[position] == cell)
+                    // This alternative is Q itself and still counts in the published candidate count.
+                    if (position == existing)
                         break;
+                    var order = new int[original.Length + (existing < 0 ? 1 : 0)];
+                    original.AsSpan(0, position).CopyTo(order);
+                    order[position] = cell;
+                    int next = position + 1;
+                    for (int i = position; i < original.Length; i++)
+                        if (original[i] != cell)
+                            order[next++] = original[i];
+                    Score score = await ScoreAsync(order, prefixes, position).ConfigureAwait(false);
+                    if (score.Cost >= baseline.Cost || score.Cost > best.Cost)
+                        continue;
+                    if (score.Cost == best.Cost)
+                    {
+                        var hits = parent.Hits[score.Effective[0]];
+                        var bestHits = parent.Hits[best.Effective[0]];
+                        if (
+                            hits < bestHits
+                            || (hits == bestHits && !LexEarlier(score.Effective, best.Effective))
+                        )
+                            continue;
+                    }
+                    best = score;
+                    bestOrder = order;
                 }
             }
             return new(bestOrder, best.Cost, baseline.Cost, candidates);
         }
 
-        private async Task<Score> ScoreAsync(int[] order)
+        private async Task<Score> ScoreAsync(
+            int[] order,
+            Prefix[] prefixes,
+            int start,
+            bool baseline = false
+        )
         {
-            UInt128 cost = 0;
-            var effective = new List<int>(order.Length);
-            PublicState state = root;
-            foreach (int cell in order)
+            UInt128 cost = baseline ? 0 : prefixes[start].Cost;
+            PublicState state = baseline ? root : prefixes[start].State;
+            var effective = new int[order.Length];
+            order.AsSpan(0, start).CopyTo(effective);
+            int length = start;
+            for (int i = start; i < order.Length; i++)
             {
+                if (baseline)
+                    prefixes[i] = new(state, cost);
+                int cell = order[i];
                 ExactAnalysis analysis = await AnalyzeAsync(state).ConfigureAwait(false);
                 if (analysis.Hits[cell] == 0)
                     continue;
-                effective.Add(cell);
+                effective[length++] = cell;
                 Step step = await owner
                     .scheduler.RunAsync(
                         (_, cancellation) =>
@@ -228,7 +222,7 @@ public sealed class FirstDiscoveryPlanner
                 foreach (PublicState child in step.HitStates)
                     cost = checked(cost + await LastCostAsync(child).ConfigureAwait(false));
                 if (step.Misses == 0)
-                    return new(cost, effective.ToArray());
+                    return new(cost, length == effective.Length ? effective : effective[..length]);
                 state = state.Observe(cell, null);
             }
             return ThrowHelper.ThrowIfInvalidOperation<Score>(

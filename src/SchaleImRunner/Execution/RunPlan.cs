@@ -273,5 +273,11 @@ public sealed record RunOptions
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(CheckpointEvents);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(CheckpointEvents, 1024);
         ThrowHelper.ThrowIfLessThanOrEqual(TimeLimit, TimeSpan.Zero);
+        if (TimeLimit is { } duration)
+            ArgumentOutOfRangeException.ThrowIfGreaterThan(
+                duration,
+                TimeSpan.FromMilliseconds(uint.MaxValue - 1),
+                nameof(TimeLimit)
+            );
     }
 }

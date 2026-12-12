@@ -424,6 +424,7 @@ def main():
         else:
             cmd.add_argument("--private", action="store_true", help="write the same package under artifacts")
     args = parser.parse_args()
+    require(0 <= getattr(args, "time_limit_seconds", 0) <= 4294967, "Time limit must be 0..4294967 seconds.")
     commit = output("git", "rev-parse", "HEAD")
     require(not output("git", "status", "--porcelain", "--untracked-files=all", "--", ".", ":(exclude)results/**"),
             "Commit the source and scripts before recording evidence.")

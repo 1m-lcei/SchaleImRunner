@@ -204,11 +204,13 @@ public class RunPlanTests
                 new() { CheckpointEvents = 0 },
                 new() { CheckpointEvents = 1025 },
                 new() { TimeLimit = TimeSpan.Zero },
+                new() { TimeLimit = TimeSpan.FromSeconds(4294968) },
                 new() { TimeLimit = TimeSpan.FromTicks(-1) },
             }
         )
             await Assert.That(options.Validate).Throws<ArgumentOutOfRangeException>();
         new RunOptions().Validate();
+        new RunOptions { TimeLimit = TimeSpan.FromSeconds(4294967) }.Validate();
         new RunOptions { TimeLimit = TimeSpan.FromTicks(1) }.Validate();
         new RunOptions
         {

@@ -48,7 +48,7 @@ CLIで選べる構成は **PS09、PS10、PS11、PS13、PS17、PS18、PS20**。�
 | `--workers` | 8 | `run` / `resume` / `verify`。CPU worker数、1〜8 |
 | `--active-games` | 64 | `run` / `resume`。同時進行ゲーム数、1〜64 |
 | `--continuation-roots` | 2 | `run` / `resume` / `verify`。同時に進める継続探索のroot数、正の整数 |
-| `--time-limit-seconds` | 0 | `run` / `resume` / `verify`。0は期限なし、正の値はその呼出しの制限時間 |
+| `--time-limit-seconds` | 0 | `run` / `resume` / `verify`。0は期限なし、1〜4,294,967 はその呼出しの制限時間（秒） |
 | `--process-memory-gib` | 24 | 全CLIコマンド。Windowsのプロセスコミット上限、0または1〜24 |
 
 このプロジェクトの検証標準は **同梱定跡 + CUDA + 8 CPU worker** である。CLIの省略値はCPU・定跡なしなので、`run`・`resume`・`verify` では `--opening-books data/opening-books/depth4 --device cuda` を明示する。CPUのみ、定跡なしで比べる場合は、その条件を比較記録に残す。

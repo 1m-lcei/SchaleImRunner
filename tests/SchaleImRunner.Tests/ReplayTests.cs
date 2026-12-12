@@ -13,6 +13,44 @@ namespace SchaleImRunner.Tests;
 public class ReplayTests
 {
     [Test]
+    public async Task SinglePassEncodingMatchesPublicBytesAndLogicalChain()
+    {
+        var preset = new Preset("trace"u8, new(1, 2, 2), new(1, 1, 0), new(1, 1, 0));
+        await using var fixture = new Fixture(new RunPlan(1, [preset], [StrategyId.L15], 1));
+        var state = new PublicState(preset);
+        var memory = new L15PolicyMemory(0, [1, 2, 3]);
+        var key = new GameKey(0, 0, StrategyId.L15);
+        var segment = Guid.NewGuid();
+        var plan = Policy.Prepare(state, memory);
+        var proposal = Policy.Finish(plan, new(plan, 1, Cells.All));
+        var observation = new Observation(state, 1, null);
+        var next = Policy.Apply(memory, proposal, observation);
+        RunEvent[] values =
+        [
+            RunEvents.Started(key, segment, state, memory),
+            RunEvents.Opened(key, segment, proposal, observation, next),
+        ];
+        byte[] trace = new byte[32],
+            expected = new byte[32];
+        foreach (var value in values)
+        {
+            RunEvents.AppendValidated(fixture.Journal, value, trace);
+            expected = RunEvents.ExtendTrace(expected, value);
+        }
+        fixture.Journal.Commit();
+        var actual = fixture.Journal.ReadCommitted().ToArray();
+        Check(
+            trace.SequenceEqual(expected) && actual.Length == values.Length,
+            "Trace differs from canonical events."
+        );
+        for (int i = 0; i < values.Length; i++)
+            Check(
+                actual[i].SequenceEqual(RunEvents.Encode(values[i])),
+                "Journal encoding changed."
+            );
+    }
+
+    [Test]
     public void BinaryEventsRoundTripAndRejectNoncanonicalMetadata()
     {
         var preset = new Preset("codec"u8, new(5, 9, 1), new(1, 1, 0), new(1, 1, 0));

@@ -3,6 +3,7 @@ using System.Diagnostics.CodeAnalysis;
 using System.Security.Cryptography;
 using SchaleImRunner.Model;
 using SchaleImRunner.Policies;
+using SchaleImRunner.Storage;
 
 namespace SchaleImRunner.Execution;
 
@@ -171,6 +172,7 @@ public static class RunEvents
             || memory.BoundState is not null && !memory.BoundState.ValueEquals(state)
         )
             throw new ArgumentException("Event state and policy memory differ.");
+        byte[] stateHash = HashState(state);
         var result = new RunEvent(
             kind,
             segment,
@@ -179,8 +181,8 @@ public static class RunEvents
             -1,
             0,
             null,
-            HashState(state),
-            HashMemory(memory),
+            stateHash,
+            HashMemoryWithState(memory, stateHash),
             state.Generation,
             state.EmptyOpens,
             reason,
@@ -211,6 +213,7 @@ public static class RunEvents
             || !nextMemory.BoundState.ValueEquals(observation.After)
         )
             throw new ArgumentException("Event observation and policy proposal differ.");
+        byte[] stateHash = HashState(observation.After);
         var result = new RunEvent(
             RunEventKind.CellOpened,
             segment,
@@ -219,8 +222,8 @@ public static class RunEvents
             observation.Cell,
             proposal.G,
             observation.Item,
-            HashState(observation.After),
-            HashMemory(nextMemory),
+            stateHash,
+            HashMemoryWithState(nextMemory, stateHash),
             observation.After.Generation,
             observation.After.EmptyOpens,
             RunStopReason.None,
@@ -272,6 +275,25 @@ public static class RunEvents
             or RunStopReason.DeviceFailure => RunStatus.Failed,
             _ => throw new ArgumentOutOfRangeException(nameof(reason)),
         };
+
+    // Only for events already validated by the factories above. Append copies the payload synchronously.
+    internal static void AppendValidated(
+        EventJournal journal,
+        RunEvent value,
+        Span<byte> trace = default
+    )
+    {
+        Span<byte> buffer = stackalloc byte[32 + FixedSize + Cells.Count * 4];
+        Span<byte> record = buffer.Slice(32, FixedSize + value.DraftOrder.Length * 4);
+        Encode(value, logical: false, record);
+        journal.Append(record);
+        if (trace.IsEmpty)
+            return;
+        trace.CopyTo(buffer);
+        // RUNEVT01 and four metadata bytes precede the segment GUID. Logical traces omit its identity.
+        record.Slice(12, 16).Clear();
+        SHA256.HashData(buffer[..(32 + record.Length)], trace);
+    }
 
     public static byte[] Encode(RunEvent value) => Encode(value, logical: false);
 
@@ -516,14 +538,20 @@ public static class RunEvents
             ? cursor == retained.Cursor && order.SequenceEqual(retained.Order)
             : cursor == 0 && order.IsEmpty;
 
-    public static byte[] HashMemory(PolicyMemory memory)
+    public static byte[] HashMemory(PolicyMemory memory) => HashMemoryWithState(memory, default);
+
+    private static byte[] HashMemoryWithState(PolicyMemory memory, ReadOnlySpan<byte> stateHash)
     {
         var hash = new byte[SHA256.HashSizeInBytes];
-        HashMemory(memory, hash);
+        HashMemory(memory, hash, stateHash);
         return hash;
     }
 
-    internal static void HashMemory(PolicyMemory memory, Span<byte> hash)
+    internal static void HashMemory(
+        PolicyMemory memory,
+        Span<byte> hash,
+        ReadOnlySpan<byte> knownStateHash = default
+    )
     {
         ReadOnlySpan<int> order = memory is L15PolicyMemory retained ? retained.Order : default;
         if (order.Length > Cells.Count)
@@ -542,9 +570,14 @@ public static class RunEvents
         writer.Byte(memory.BoundState is null ? (byte)0 : (byte)1);
         if (memory.BoundState is { } state)
         {
-            Span<byte> stateHash = stackalloc byte[SHA256.HashSizeInBytes];
-            HashState(state, stateHash);
-            writer.Bytes(stateHash);
+            if (knownStateHash.IsEmpty)
+            {
+                Span<byte> stateHash = stackalloc byte[SHA256.HashSizeInBytes];
+                HashState(state, stateHash);
+                writer.Bytes(stateHash);
+            }
+            else
+                writer.Bytes(knownStateHash);
         }
         SHA256.HashData(bytes[..writer.Position], hash);
     }

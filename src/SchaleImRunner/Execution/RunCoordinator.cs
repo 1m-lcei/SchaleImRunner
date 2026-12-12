@@ -340,7 +340,6 @@ public sealed class RunCoordinator(
             );
         void Append(RunEvent value)
         {
-            journal.Append(RunEvents.Encode(value));
             if (
                 value.Kind
                 is RunEventKind.GameStarted
@@ -349,13 +348,15 @@ public sealed class RunCoordinator(
             )
             {
                 var game = liveGames[value.Key];
-                RunEvents.ExtendTrace(game.Trace, value, game.Trace);
+                RunEvents.AppendValidated(journal, value, game.Trace);
                 if (value.Kind == RunEventKind.GameTerminal)
                 {
                     game.Terminal = true;
                     game.Controller.ReleaseCompletedBoard();
                 }
             }
+            else
+                RunEvents.AppendValidated(journal, value);
             if (++checkpoint >= options.CheckpointEvents)
             {
                 journal.Commit();

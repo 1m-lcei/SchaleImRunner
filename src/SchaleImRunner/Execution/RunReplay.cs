@@ -386,7 +386,11 @@ public static class RunReplay
         Span<byte> stateHash = stackalloc byte[SHA256.HashSizeInBytes];
         Span<byte> memoryHash = stackalloc byte[SHA256.HashSizeInBytes];
         RunEvents.HashState(state, stateHash);
-        RunEvents.HashMemory(game.Memory, memoryHash);
+        RunEvents.HashMemory(
+            game.Memory,
+            memoryHash,
+            ReferenceEquals(state, game.Memory.BoundState) ? stateHash : default
+        );
         if (
             value.Generation != state.Generation
             || value.Calls != game.Calls

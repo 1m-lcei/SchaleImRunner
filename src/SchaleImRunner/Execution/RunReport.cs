@@ -191,8 +191,19 @@ public static class RunReport
             writer.WriteStartArray("presets"u8);
             for (int p = 0; p < plan.Presets.Length; p++)
             {
+                // Sparse interrupted runs may have visited only a handful of the planned ordinals.
+                IEnumerable<int> ordinals =
+                    games.Count == plan.PlannedGames
+                        ? Enumerable.Range(0, plan.BoardsPerPreset)
+                        : plan
+                            .Strategies.SelectMany(s => gamesByCell[(p, s)])
+                            .Where(g => g.Terminal)
+                            .Select(g => g.Key.Ordinal)
+                            .Distinct()
+                            .Order()
+                            .ToArray();
                 var common = new List<int>();
-                for (int ordinal = 0; ordinal < plan.BoardsPerPreset; ordinal++)
+                foreach (int ordinal in ordinals)
                 {
                     bool all = true;
                     foreach (var strategy in plan.Strategies)
@@ -214,11 +225,8 @@ public static class RunReport
                 foreach (var strategy in plan.Strategies)
                 {
                     var stats = new Statistics();
-                    for (int ordinal = 0; ordinal < plan.BoardsPerPreset; ordinal++)
-                        if (
-                            games.TryGetValue(new(p, ordinal, strategy), out var game)
-                            && game.Terminal
-                        )
+                    foreach (var game in gamesByCell[(p, strategy)])
+                        if (game.Terminal)
                             stats.Add(game);
                     writer.WriteStartObject();
                     writer.WriteString("strategy"u8, StrategyDefinitions.Name(strategy));
@@ -237,7 +245,7 @@ public static class RunReport
                     var missDiffs = new List<int>();
                     var d2Diffs = new List<int>();
                     if (hasP01)
-                        foreach (int ordinal in Enumerable.Range(0, plan.BoardsPerPreset))
+                        foreach (int ordinal in ordinals)
                         {
                             if (
                                 !games.TryGetValue(new(p, ordinal, strategy), out var paired)
@@ -249,14 +257,14 @@ public static class RunReport
                                 || !reference.Terminal
                             )
                                 continue;
-                            var game = games[new(p, ordinal, strategy)];
-                            var baseline = games[new(p, ordinal, StrategyId.P01)];
-                            callDiffs.Add(game.Calls - baseline.Calls);
-                            missDiffs.Add(game.Misses - baseline.Misses);
-                            d2Diffs.Add(D2(game) - D2(baseline));
-                            callDifference = checked(callDifference + game.Calls - baseline.Calls);
+                            callDiffs.Add(paired.Calls - reference.Calls);
+                            missDiffs.Add(paired.Misses - reference.Misses);
+                            d2Diffs.Add(D2(paired) - D2(reference));
+                            callDifference = checked(
+                                callDifference + paired.Calls - reference.Calls
+                            );
                             missDifference = checked(
-                                missDifference + game.Misses - baseline.Misses
+                                missDifference + paired.Misses - reference.Misses
                             );
                         }
                     writer.WriteStartObject("pairedP01"u8);

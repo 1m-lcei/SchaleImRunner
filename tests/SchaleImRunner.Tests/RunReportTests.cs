@@ -316,7 +316,7 @@ public class RunReportTests
     [Test]
     public async Task SparseLargePlanDigestIgnoresArrivalOrder()
     {
-        var plan = new RunPlan(1, [Tiny], [StrategyId.P01, StrategyId.L08], 10_000);
+        var plan = new RunPlan(1, [Tiny], [StrategyId.P01, StrategyId.L08], 1_000_000_000);
         ReplayedGame[] games =
         [
             Game(9_999, StrategyId.L08, 1, false),

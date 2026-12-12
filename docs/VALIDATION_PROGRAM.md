@@ -103,7 +103,7 @@ dotnet run --project src/SchaleImRunner -c Release -- generate-books --directory
 
 コンソールは準備・履歴確認・プレイ開始・終了の進捗と警告・エラーを構造化JSONで出す。Information以下はstdout、Warning以上はstderrへ送る。盤面・要求・保存commitごとの詳細や定跡ごとのDebugログは既定では出さない。
 
-CUDA指定時も、GPU対象外の処理はCPUで実行する。GPU対象のうち計算規模が小さくCPUを選んだ件数は `cudaCpuSelections` に記録する。最初のGPU要求でデバイスを初期化できない場合は理由をstderrへ一度警告する。終了要約では実GPU実行数を `cudaExecutions`、デバイス利用不可と容量拒否によるCPU切替の件数をそれぞれ `cudaUnavailableRequests` と `cudaCapacityRejections` で確認できる。未知の実行障害は失敗として扱う。
+CUDA指定時も、GPU対象外の処理はCPUで実行する。GPU対象のうち計算規模が小さくCPUを選んだ件数は `cudaCpuSelections` に記録する。最初のGPU要求でデバイスを初期化できない場合は理由をstderrへ一度警告する。終了要約では実GPU実行数を `cudaExecutions`、デバイス利用不可と容量拒否によるCPU切替の件数をそれぞれ `cudaUnavailableRequests` と `cudaCapacityRejections` で確認できる。初期化時に利用不可が確定した後は、以降の対象要求をGPU用に再準備せずCPUに戻す。容量拒否には共有カタログの構築失敗で切り替えた要求を各1件として含める。事前の対象外判定でGPUに渡さなかった要求は `cudaUnsupportedRequests` に含めない。未知の実行障害は失敗として扱う。
 
 CPU並列度、同時進行数、継続root数、既定256MiBのキャッシュは計算資源の設定であり、方策の意味を変えない。継続rootの待機中はCPU workerを保持しない。
 

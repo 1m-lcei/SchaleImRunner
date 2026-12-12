@@ -349,6 +349,56 @@ public class CudaOwnerTests
         );
     }
 
+    [Test]
+    public async Task ThreadStartFailureDoesNotHangShutdown()
+    {
+        using var resources = new RunResources();
+        await using var scheduler = new CpuScheduler(1);
+        var owner = new CudaOwner(
+            resources,
+            scheduler,
+            NullLogger.Instance,
+            TimeProvider.System,
+            200,
+            () => new FakeDevice(),
+            _ => Catalog.Value,
+            _ => throw new ThreadStateException("start failed")
+        );
+        await Reject<ThreadStateException>(() => owner.EvaluateRawAsync(State(0)));
+        await Reject<ThreadStateException>(() => owner.DisposeAsync().AsTask());
+        Check(
+            owner.Snapshot.Faulted && resources.Snapshot.ReservedBytes == 0,
+            "Startup failure leaked resources."
+        );
+    }
+
+    [Test]
+    public async Task CachedCatalogCapacityFailureCountsEveryAffectedRequest()
+    {
+        using var resources = new RunResources();
+        await using var scheduler = new CpuScheduler(1);
+        int builds = 0;
+        await using var owner = new CudaOwner(
+            resources,
+            scheduler,
+            NullLogger.Instance,
+            TimeProvider.System,
+            200,
+            () => new FakeDevice(),
+            _ =>
+            {
+                builds++;
+                throw new SamplerLimitException("diagnostic");
+            }
+        );
+        await owner.EvaluateRawAsync(State(0));
+        await owner.EvaluateRawAsync(State(1));
+        Check(
+            builds == 1 && owner.Snapshot.CapacityRejections == 2,
+            "Capacity counters must count requests."
+        );
+    }
+
     private static CudaOwner Owner(
         RunResources resources,
         CpuScheduler scheduler,

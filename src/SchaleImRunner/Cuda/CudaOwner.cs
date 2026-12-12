@@ -55,6 +55,7 @@ public sealed class CudaOwner : IObservationBackend
     private readonly long deviceBudget;
     private readonly Func<ICudaOwnerDevice> createDevice;
     private readonly Func<CancellationToken, CudaGraphCatalog> compile;
+    private readonly Action<Thread>? startThread;
     private readonly Channel<Job> queue = Channel.CreateBounded<Job>(
         new BoundedChannelOptions(64) { SingleReader = true, AllowSynchronousContinuations = false }
     );
@@ -112,7 +113,8 @@ public sealed class CudaOwner : IObservationBackend
         TimeProvider timeProvider,
         long deviceBytes,
         Func<ICudaOwnerDevice> createDevice,
-        Func<CancellationToken, CudaGraphCatalog> compile
+        Func<CancellationToken, CudaGraphCatalog> compile,
+        Action<Thread>? startThread = null
     )
     {
         ArgumentNullException.ThrowIfNull(resources);
@@ -120,6 +122,7 @@ public sealed class CudaOwner : IObservationBackend
         ArgumentNullException.ThrowIfNull(logger);
         ArgumentNullException.ThrowIfNull(timeProvider);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(deviceBytes);
+        this.startThread = startThread;
         (
             this.resources,
             this.scheduler,
@@ -199,6 +202,11 @@ public sealed class CudaOwner : IObservationBackend
                 unsupported++;
                 return null;
             }
+            if (ready.Task.IsCompletedSuccessfully && !ready.Task.Result)
+            {
+                CountUnavailable();
+                return null;
+            }
         }
         // Track the accelerator's host envelope without imposing a process-memory budget.
         IDisposable reservation = resources.Reserve(512L << 20);
@@ -270,15 +278,7 @@ public sealed class CudaOwner : IObservationBackend
                 unsupported++;
                 return null;
             }
-            if (!started)
-            {
-                started = true;
-                new Thread(Work)
-                {
-                    IsBackground = true,
-                    Name = "SchaleImRunner CUDA owner",
-                }.Start();
-            }
+            EnsureStarted();
         }
         if (!await WaitForDeviceAsync(token).ConfigureAwait(false))
             return null;
@@ -426,15 +426,7 @@ public sealed class CudaOwner : IObservationBackend
                 unsupported++;
                 return null;
             }
-            if (!started)
-            {
-                started = true;
-                new Thread(Work)
-                {
-                    IsBackground = true,
-                    Name = "SchaleImRunner CUDA owner",
-                }.Start();
-            }
+            EnsureStarted();
         }
         if (!await WaitForDeviceAsync(token).ConfigureAwait(false))
             return null;
@@ -448,7 +440,10 @@ public sealed class CudaOwner : IObservationBackend
         }
         CudaGraphCatalog? catalog = await preparation.WaitAsync(token).ConfigureAwait(false);
         if (catalog is null)
+        {
+            Interlocked.Increment(ref capacityRejections);
             return null;
+        }
         CudaGraph graph = catalog.Get(
             new(state.Remaining[0], state.Remaining[1], state.Remaining[2])
         );
@@ -500,7 +495,6 @@ public sealed class CudaOwner : IObservationBackend
         }
         catch (SamplerLimitException error)
         {
-            Interlocked.Increment(ref capacityRejections);
             logger.ZLogWarning(
                 error,
                 $"CUDA host graph capacity is unavailable; the exact request will use CPU."
@@ -522,15 +516,48 @@ public sealed class CudaOwner : IObservationBackend
         }
     }
 
+    // Called with gate held. A thread that never started cannot publish its own shutdown.
+    private void EnsureStarted()
+    {
+        if (started)
+            return;
+        try
+        {
+            var thread = new Thread(Work)
+            {
+                IsBackground = true,
+                Name = "SchaleImRunner CUDA owner",
+            };
+            if (startThread is null)
+                thread.Start();
+            else
+                startThread(thread);
+            started = true;
+        }
+        catch (Exception error)
+        {
+            failure = error;
+            queue.Writer.TryComplete();
+            ready.TrySetResult(false);
+            finished.TrySetResult();
+            throw;
+        }
+    }
+
     private async Task<bool> WaitForDeviceAsync(CancellationToken token)
     {
         if (await ready.Task.WaitAsync(token).ConfigureAwait(false))
             return true;
+        CountUnavailable();
+        return false;
+    }
+
+    private void CountUnavailable()
+    {
         if (initialCapacityRejected)
             Interlocked.Increment(ref capacityRejections);
         else
             Interlocked.Increment(ref unavailable);
-        return false;
     }
 
     private void Work()

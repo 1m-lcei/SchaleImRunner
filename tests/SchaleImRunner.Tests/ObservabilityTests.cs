@@ -249,7 +249,9 @@ public class ObservabilityTests
         );
         var state = new PublicState(Presets.Get("PS18"u8));
         await owner.EvaluateRawAsync(state);
-        await owner.EvaluateRawAsync(state);
+        long slices = scheduler.Snapshot.CompletedSlices;
+        await Assert.That(await owner.TryEvaluateAsync(state)).IsNull();
+        await Assert.That(scheduler.Snapshot.CompletedSlices).IsEqualTo(slices);
         await Assert.That(owner.Snapshot.UnavailableRequests).IsEqualTo(2L);
         await Assert
             .That(log.Entries.Single(entry => entry.Level == LogLevel.Warning).Message)

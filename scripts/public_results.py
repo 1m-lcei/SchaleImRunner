@@ -13,6 +13,7 @@ import struct
 import subprocess
 import sys
 import tempfile
+import time
 import zipfile
 from collections import Counter
 from contextlib import contextmanager
@@ -141,7 +142,20 @@ def prepare(commit, build):
                                 "nugetPackages": packages, "inputs": pinned,
                                 "verifyBooks": {"startedUtc": start, "endedUtc": now(),
                                 "exitCode": 0, "logsSha256": log_hashes(temp)}})
-    temp.rename(build)
+    publish_directory(temp, build)
+
+
+def publish_directory(source, destination):
+    # Windows may briefly retain a handle after dotnet exits. Never replace an existing build.
+    for attempt in range(7):
+        require(not destination.exists(), "Output directory already exists.")
+        try:
+            source.rename(destination)
+            return
+        except PermissionError as exc:
+            if attempt == 6 or getattr(exc, "winerror", None) not in (5, 32):
+                raise
+            time.sleep(0.1 * 2**attempt)
 
 
 def checked_build(build, commit):
@@ -437,7 +451,7 @@ def export(directory, build, receipt, entries, options, destination):
             out.write(f"{value}  {name}\n")
     require(set(p.name for p in package.iterdir()) == {*FILES, "SHA256SUMS.txt"}, "Unexpected package file.")
     destination.parent.mkdir(parents=True, exist_ok=True)
-    package.rename(destination)
+    publish_directory(package, destination)
     print(destination)
 
 

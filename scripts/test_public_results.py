@@ -4,6 +4,7 @@ import math
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import Mock, patch
 
 import public_results as public
 
@@ -121,6 +122,23 @@ class TableTests(unittest.TestCase):
 
 
 class EvidenceTests(unittest.TestCase):
+    def test_transient_windows_rename_failure_retries_without_replacing_output(self):
+        source, destination = Mock(), Mock()
+        busy = PermissionError("busy")
+        busy.winerror = 5
+        destination.exists.return_value = False
+        source.rename.side_effect = [busy, None]
+        with patch.object(public.time, "sleep") as sleep:
+            public.publish_directory(source, destination)
+            sleep.assert_called_once()
+        self.assertEqual(source.rename.call_count, 2)
+        source.rename.reset_mock()
+        source.rename.side_effect = busy
+        destination.exists.side_effect = [False, True]
+        with patch.object(public.time, "sleep"), self.assertRaisesRegex(ValueError, "already exists"):
+            public.publish_directory(source, destination)
+        source.rename.assert_called_once_with(destination)
+
     def test_recorded_run_rejects_changed_evidence_and_cross_run_files(self):
         with tempfile.TemporaryDirectory() as temporary:
             directory = Path(temporary)

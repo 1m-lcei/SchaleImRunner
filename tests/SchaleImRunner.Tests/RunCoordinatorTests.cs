@@ -182,6 +182,24 @@ public class RunCoordinatorTests
             "Recovery invented execution times."
         );
         byte[] replayed = File.ReadAllBytes(recovered);
+        var recoveredMarkdown = Path.ChangeExtension(recovered, ".md");
+        string text = File.ReadAllText(recoveredMarkdown);
+        Check(
+            text.Contains("Timing unavailable", StringComparison.Ordinal)
+                && !text.Contains("preparation: 0 s", StringComparison.Ordinal),
+            "Missing segment times appeared as measured zeros."
+        );
+        var legacy = RunReportMarkdown.Generate(
+            replayed,
+            Path.GetFileName(recovered),
+            legacyTiming: true
+        );
+        File.WriteAllBytes(recoveredMarkdown, legacy);
+        Check(
+            RunResultStore.Regenerate(directory.Path) == recovered
+                && File.ReadAllBytes(recoveredMarkdown).SequenceEqual(legacy),
+            "Legacy recovered report was overwritten."
+        );
         using var document = JsonDocument.Parse(replayed);
         Check(
             document.RootElement.GetProperty("attempts").GetProperty("unknownElapsed").GetInt32()

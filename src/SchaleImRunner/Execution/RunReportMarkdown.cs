@@ -8,7 +8,11 @@ public static class RunReportMarkdown
 {
     public static byte[] Generate(ReadOnlyMemory<byte> json) => Generate(json, "report.json");
 
-    internal static byte[] Generate(ReadOnlyMemory<byte> json, string jsonFileName)
+    internal static byte[] Generate(
+        ReadOnlyMemory<byte> json,
+        string jsonFileName,
+        bool legacyTiming = false
+    )
     {
         using var document = JsonDocument.Parse(json);
         JsonElement report = document.RootElement;
@@ -124,18 +128,29 @@ public static class RunReportMarkdown
             text.AppendLine(".").AppendLine();
         }
         JsonElement timing = report.GetProperty("timingTotals");
-        text.Append("Segments: ")
-            .Append(Value(timing, "segments"))
-            .Append("; preparation: ")
-            .Append(Value(timing, "preparationSeconds"))
-            .Append(" s; initial replay: ")
-            .Append(Value(timing, "initialReplaySeconds"))
-            .Append(" s; play: ")
-            .Append(Value(timing, "playSeconds"))
-            .Append(" s; cleanup: ")
-            .Append(Value(timing, "cleanupSeconds"))
-            .AppendLine(" s.")
-            .AppendLine();
+        int unknownSegments = timing.TryGetProperty("unknownAttemptSegments", out var missing)
+            ? missing.GetInt32()
+            : 0;
+        if (!legacyTiming && unknownSegments > 0)
+        {
+            text.Append("Timing unavailable for ")
+                .Append(unknownSegments)
+                .AppendLine(" segment(s). Totals include measured segments only.")
+                .AppendLine();
+        }
+        if (legacyTiming || unknownSegments == 0 || timing.GetProperty("segments").GetInt32() > 0)
+            text.Append("Segments: ")
+                .Append(Value(timing, "segments"))
+                .Append("; preparation: ")
+                .Append(Value(timing, "preparationSeconds"))
+                .Append(" s; initial replay: ")
+                .Append(Value(timing, "initialReplaySeconds"))
+                .Append(" s; play: ")
+                .Append(Value(timing, "playSeconds"))
+                .Append(" s; cleanup: ")
+                .Append(Value(timing, "cleanupSeconds"))
+                .AppendLine(" s.")
+                .AppendLine();
         JsonElement play = attempts.GetProperty("playSeconds");
         text.Append("Completed attempt play time: mean ")
             .Append(Value(play, "mean"))

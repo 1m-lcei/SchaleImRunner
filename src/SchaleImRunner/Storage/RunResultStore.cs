@@ -233,10 +233,19 @@ public static class RunResultStore
         string jsonName = reportName + ".json";
         string path = Path.Combine(directory, jsonName);
         ReportPublisher.Publish(path, report);
-        ReportPublisher.Publish(
-            Path.Combine(directory, reportName + ".md"),
-            RunReportMarkdown.Generate(report, jsonName)
-        );
+        string markdownPath = Path.Combine(directory, reportName + ".md");
+        var markdown = RunReportMarkdown.Generate(report, jsonName);
+        // Preserve old recovered reports only when their complete bytes match the previous renderer.
+        if (File.Exists(markdownPath) && saved.Data.Attempts.Any(a => a.PlaySeconds is null))
+        {
+            var legacy = RunReportMarkdown.Generate(report, jsonName, legacyTiming: true);
+            if (
+                new FileInfo(markdownPath).Length == legacy.Length
+                && File.ReadAllBytes(markdownPath).AsSpan().SequenceEqual(legacy)
+            )
+                markdown = legacy;
+        }
+        ReportPublisher.Publish(markdownPath, markdown);
         return path;
     }
 

@@ -35,7 +35,7 @@ public sealed class RunnerCommands(
         foreach (var (path, book) in OpeningBookCatalog.LoadForVerification(directory))
         {
             await books.VerifyAsync(book, cancellationToken);
-            logger.ZLogInformation($"Verified {path}");
+            logger.ZLogInformation($"event={"BookVerified":@Event} Verified {path:@path}");
         }
         return 0;
     }

@@ -134,7 +134,7 @@ def prepare(commit, build):
     require(launch(temp, temp, ["verify-books", "--directory", BOOKS, "--process-memory-gib", str(PROCESS_MEMORY_GIB)]) == 0,
             "verify-books failed: " + str(temp))
     verified = [Path(row["path"]).name for row in logs(temp)
-                if row["Category"] == "SchaleImRunner.RunnerCommands" and row["Message"].startswith("Verified ")]
+                if row["Category"] == "SchaleImRunner.RunnerCommands" and row.get("Event") == "BookVerified"]
     require(sorted(verified) == sorted(pinned["bookFiles"]) and inputs(temp) == pinned,
             "verify-books did not verify the complete pinned catalog.")
     write(temp / "build.json", {"sourceCommit": commit, "sdk": output("dotnet", "--version", cwd=source),
@@ -192,32 +192,35 @@ def run_segment(build, receipt, directory, stage, operation, options):
     after = snapshot(run)
     rows = list(logs(stage))
     coord = [r for r in rows if r["Category"] == "SchaleImRunner.Execution.RunCoordinator"]
-    start_row, = [r for r in coord if r["Message"].startswith("Preparing run:")]
-    stop, = [r for r in coord if r["Message"].startswith("Run segment stopped:")]
+    start_row, = [r for r in coord if r.get("Event") == "RunStarted"]
+    stop, = [r for r in coord if r.get("Event") == "RunStopped"]
     require(start_row["verifyOnly"] == (operation == "verify") and start_row["resume"] == (operation != "run"),
             "Unexpected runner operation.")
-    status = stop["result.Status"]
+    status = stop["status"]
     require(code == {"Succeeded": 0, "Incomplete": 2, "Failed": 1}[status], "CLI status disagrees with exit code.")
-    counters = {k: stop["cleanup?.Cuda?." + k + " ?? 0"] for k in
+    counters = {k: stop["cuda" + k] for k in
                 ("Executions", "CpuSelections", "UnsupportedRequests", "UnavailableRequests", "CapacityRejections")}
-    replay = [r["replay.CommittedEventCount"] for r in coord if "replay.CommittedEventCount" in r]
-    checked = [r["options.VerifySelections"] for r in coord if "options.VerifySelections" in r]
-    book_use = [r for r in coord if "cpu.BookHits" in r and
-                (operation == "verify" or r["Message"].startswith("Policy owners stopped:"))]
+    replay = [r["replayedEvents"] for r in coord if r.get("Event") == "ReplayCompleted"]
+    checked = [r["verifySelections"] for r in coord if r.get("Event") == "ReplayStarted"]
+    book_event = "ReplayCompleted" if operation == "verify" else "OwnersStopped"
+    book_use = [r for r in coord if r.get("Event") == book_event]
     entry = {"operation": operation, "options": options, "startedUtc": start, "endedUtc": end,
-             "exitCode": code, "status": status, "reason": stop["result.Reason"],
+             "exitCode": code, "status": status, "reason": stop["reason"],
              "runtime": start_row["runtime"], "os": platform.system() + " " + platform.version(),
              "architecture": platform.machine(), "cpu": cpu_model(), "gpuInventoryNameDriver": inventory,
              "cuda": counters, "replayedEvents": replay[-1] if replay else None,
              "verifiedSelections": checked == [True] and len(replay) == 1,
-             "bookHits": book_use[-1]["cpu.BookHits"] if book_use else None,
-             "bookMisses": book_use[-1]["cpu.BookMisses"] if book_use else None,
+             "bookHits": book_use[-1]["bookHits"] if book_use else None,
+             "bookMisses": book_use[-1]["bookMisses"] if book_use else None,
              "logsSha256": log_hashes(stage), "buildReceiptSha256": digest(build / "build.json"),
              "before": before, "after": after}
     if operation == "verify":
         require(code == 0 and entry["verifiedSelections"] and entry["bookHits"] == 0
                 and entry["replayedEvents"] > 0 and before == after,
                 "Selection replay did not verify the unchanged complete run.")
+        digest_row, = [r for r in coord if r.get("Event") == "TablesVerified"]
+        entry["boardDigest"] = digest_row["boardDigest"]
+        require(re.fullmatch(r"[0-9A-F]{64}", entry["boardDigest"]), "Missing board digest.")
     write(stage / "invocation.json", entry)
     return entry
 
@@ -289,7 +292,35 @@ def validate_pairs(paired, histograms, expected_count, label):
                     f"{label}: paired {metric} sample SD differs.")
 
 
-def validate_tables(plan, report, stage):
+def board_record(board, kinds):
+    """Reconstruct exactly the little-endian board record hashed by BoardStore."""
+    rank, layout = board[2:]
+    require(re.fullmatch(r"0|[1-9][0-9]{0,38}", rank) and int(rank) < 2**128, "Invalid board rank.")
+    counts = [0] * len(kinds)
+    occupied = 0
+    items = []
+    for field in layout.split(" ") if layout else ():
+        require(re.fullmatch(r"[0-2]=[0-9A-F]{12}", field), "Invalid board placement.")
+        kind, mask = int(field[0]), int(field[2:], 16)
+        require(kind < len(kinds) and 0 < mask < 2**45 and not mask & occupied,
+                "Unknown, overlapping or out-of-bounds board placement.")
+        h, w, _ = kinds[kind]
+        first = (mask & -mask).bit_length() - 1
+        row, col = divmod(first, 9)
+        require(any(row + a <= 5 and col + b <= 9 and
+                    mask == sum(((1 << b) - 1) << (first + 9 * j) for j in range(a))
+                    for a, b in ((h, w), (w, h))), "Wrong board placement shape.")
+        counts[kind] += 1
+        occupied |= mask
+        items.append((kind, mask))
+    require(counts == [n for _, _, n in kinds] and items == sorted(items),
+            "Wrong board item counts or order.")
+    return (struct.pack("<ii", int(board[0]), int(board[1])) + int(rank).to_bytes(16, "little")
+            + struct.pack("<i", len(items)) + b"".join(struct.pack("<iQ", *item) for item in items))
+
+
+def validate_tables(plan, report, stage, board_digest=None):
+    records = hashlib.sha256()
     ids, nboards = plan["strategies"], plan["boardsPerPreset"]
     require(ids and all(type(i) is int and 0 <= i < len(STRATEGY_BY_ID) for i in ids)
             and ids == sorted(set(ids)), "Invalid plan strategy IDs.")
@@ -314,6 +345,7 @@ def validate_tables(plan, report, stage):
                 board = next(boards, [])
                 key = [str(i), str(ordinal)]
                 require(len(board) == 4 and board[:2] == key, f"Missing or incorrect board key {key}.")
+                records.update(hashlib.sha256(board_record(board, preset["kinds"])).digest())
                 values = {}
                 for strategy_id, name in zip(ids, names):
                     game = next(games, [])
@@ -353,6 +385,8 @@ def validate_tables(plan, report, stage):
                     require(totals[name][k] == strategy[k], f"{label}: {k} differs from CSV.")
                 validate_pairs(strategy["pairedP01"], pairs[name], nboards if "P01" in names else 0, label)
         require(next(boards, None) is None and next(games, None) is None, "Extra rows in tables.")
+    if board_digest is not None:
+        require(records.hexdigest() == board_digest.lower(), "CSV board digest differs from verified store.")
     require(logical.hexdigest() == report["logicalDigest"].lower(), "CSV trace hashes differ from logicalDigest.")
 
 
@@ -385,7 +419,7 @@ def export(directory, build, receipt, entries, options, destination):
                 "Named benchmark does not match its predeclared plan.")
         require(sum(e["cuda"]["Executions"] for e in entries) > 0 and verified["cuda"]["Executions"] > 0,
                 "Benchmark requires observed CUDA execution for both play and selection replay.")
-    validate_tables(plan, report, package)
+    validate_tables(plan, report, package, verified["boardDigest"])
     shutil.copyfile(run / "plan.json", package / "plan.json")
     write(package / "report.json", report)
     write(package / "provenance.json",

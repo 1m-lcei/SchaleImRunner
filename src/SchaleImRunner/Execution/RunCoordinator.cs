@@ -113,7 +113,7 @@ public sealed class RunCoordinator(
             Cleanup = cleanup,
         };
         logger.ZLogInformation(
-            $"Run segment stopped: status={result.Status}, reason={result.Reason}, elapsedMilliseconds={result.WallTime.TotalMilliseconds}, cudaExecutions={cleanup?.Cuda?.Executions ?? 0}, cudaCpuSelections={cleanup?.Cuda?.CpuSelections ?? 0}, cudaUnsupportedRequests={cleanup?.Cuda?.UnsupportedRequests ?? 0}, cudaUnavailableRequests={cleanup?.Cuda?.UnavailableRequests ?? 0}, cudaCapacityRejections={cleanup?.Cuda?.CapacityRejections ?? 0}, peakReservedBytes={result.PeakReservedBytes}, reservedBytesAtExit={result.ReservedBytesAtExit}, error={result.Error}"
+            $"event={"RunStopped":@Event} Run segment stopped: status={result.Status:@status}, reason={result.Reason:@reason}, elapsedMilliseconds={result.WallTime.TotalMilliseconds}, cudaExecutions={cleanup?.Cuda?.Executions ?? 0:@cudaExecutions}, cudaCpuSelections={cleanup?.Cuda?.CpuSelections ?? 0:@cudaCpuSelections}, cudaUnsupportedRequests={cleanup?.Cuda?.UnsupportedRequests ?? 0:@cudaUnsupportedRequests}, cudaUnavailableRequests={cleanup?.Cuda?.UnavailableRequests ?? 0:@cudaUnavailableRequests}, cudaCapacityRejections={cleanup?.Cuda?.CapacityRejections ?? 0:@cudaCapacityRejections}, peakReservedBytes={result.PeakReservedBytes}, reservedBytesAtExit={result.ReservedBytesAtExit}, error={result.Error}"
         );
         return result;
     }
@@ -133,7 +133,7 @@ public sealed class RunCoordinator(
         long preparationStart = clock.GetTimestamp();
         var runtime = System.Runtime.InteropServices.RuntimeInformation.FrameworkDescription;
         logger.ZLogInformation(
-            $"Preparing run: plannedGames={plan.PlannedGames}, resume={resume}, verifyOnly={verifyOnly}, runtime={runtime}."
+            $"event={"RunStarted":@Event} Preparing run: plannedGames={plan.PlannedGames}, resume={resume:@resume}, verifyOnly={verifyOnly:@verifyOnly}, runtime={runtime:@runtime}."
         );
         Directory.CreateDirectory(directory);
         using var runLock = new FileStream(
@@ -227,7 +227,7 @@ public sealed class RunCoordinator(
                 : journals.Create(journalPath, plan.Identity);
         long phaseStart = clock.GetTimestamp();
         logger.ZLogInformation(
-            $"Checking saved history: events={journal.Count}, verifySelections={options.VerifySelections}."
+            $"event={"ReplayStarted":@Event} Checking saved history: events={journal.Count}, verifySelections={options.VerifySelections:@verifySelections}."
         );
         var previousResults = RunResultStore.LoadLatest(directory, plan);
         if (
@@ -250,7 +250,7 @@ public sealed class RunCoordinator(
             .ConfigureAwait(false);
         double initialReplaySeconds = clock.GetElapsedTime(phaseStart).TotalSeconds;
         logger.ZLogInformation(
-            $"Initial replay completed: events={replay.CommittedEventCount}, elapsedMilliseconds={clock.GetElapsedTime(phaseStart).TotalMilliseconds}, bookHits={cpu.BookHits}, bookMisses={cpu.BookMisses}"
+            $"event={"ReplayCompleted":@Event} Initial replay completed: events={replay.CommittedEventCount:@replayedEvents}, elapsedMilliseconds={clock.GetElapsedTime(phaseStart).TotalMilliseconds}, bookHits={cpu.BookHits:@bookHits}, bookMisses={cpu.BookMisses:@bookMisses}"
         );
         bool allTerminal = AllTerminal(plan, replay);
         string reportPath = Path.Combine(directory, "report.json");
@@ -303,7 +303,16 @@ public sealed class RunCoordinator(
             reportPath = RunResultStore.PublishReport(directory, finalResults, expected);
             RunResultStore.Save(directory, plan, finalResults);
             if (verifyOnly && options.ExportTablesDirectory is { } tableDirectory)
-                VerifiedTables.Write(tableDirectory, boardStore, reportData.Games);
+            {
+                var boardDigest = VerifiedTables.Write(
+                    tableDirectory,
+                    boardStore,
+                    reportData.Games
+                );
+                logger.ZLogInformation(
+                    $"event={"TablesVerified":@Event} Exported board digest={boardDigest:@boardDigest}."
+                );
+            }
             return new(RunStatus.Succeeded, RunStopReason.None, reportPath);
         }
         if (verifyOnly)
@@ -518,7 +527,7 @@ public sealed class RunCoordinator(
         await cpu.DisposeAsync().ConfigureAwait(false);
         double cleanupSeconds = clock.GetElapsedTime(phaseStart).TotalSeconds;
         logger.ZLogInformation(
-            $"Policy owners stopped: elapsedMilliseconds={clock.GetElapsedTime(phaseStart).TotalMilliseconds}, bookHits={cpu.BookHits}, bookMisses={cpu.BookMisses}"
+            $"event={"OwnersStopped":@Event} Policy owners stopped: elapsedMilliseconds={clock.GetElapsedTime(phaseStart).TotalMilliseconds}, bookHits={cpu.BookHits:@bookHits}, bookMisses={cpu.BookMisses:@bookMisses}"
         );
         if (!cpu.Broker.CleanupSnapshot.IsOwnerClear)
             ThrowHelper.ThrowIfInvalidOperation(

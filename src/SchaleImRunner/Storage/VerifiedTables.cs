@@ -1,12 +1,13 @@
 using System.Globalization;
 using System.IO.Compression;
+using System.Security.Cryptography;
 using SchaleImRunner.Execution;
 
 namespace SchaleImRunner.Storage;
 
 internal static class VerifiedTables
 {
-    public static void Write(string directory, BoardStore boards, GameResult[] games)
+    public static string Write(string directory, BoardStore boards, GameResult[] games)
     {
         string full = Path.GetFullPath(directory);
         if (Path.Exists(full))
@@ -15,12 +16,14 @@ internal static class VerifiedTables
         Directory.CreateDirectory(temporary);
         try
         {
+            using var digest = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
             using (var writer = Create("boards.csv.gz"))
             {
                 writer.WriteLine("presetIndex,ordinal,rank,placements");
                 for (int i = 0; i < boards.Count; i++)
                 {
                     var board = boards.Read(i);
+                    digest.AppendData(board.ContentHash);
                     writer.Write(
                         FormattableString.Invariant(
                             $"{board.PresetIndex},{board.Ordinal},{board.Rank},"
@@ -59,6 +62,7 @@ internal static class VerifiedTables
                 }
             }
             Directory.Move(temporary, full);
+            return Convert.ToHexString(digest.GetHashAndReset());
         }
         finally
         {

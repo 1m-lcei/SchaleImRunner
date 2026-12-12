@@ -1,4 +1,5 @@
 import gzip
+import hashlib
 import math
 import tempfile
 import unittest
@@ -42,6 +43,25 @@ class TableTests(unittest.TestCase):
             with gzip.open(self.stage / (filename + ".csv.gz"), "wt", newline="") as stream:
                 stream.write("\n".join([header, *rows]) + "\n")
         public.validate_tables(self.plan, self.report, self.stage)
+
+    def test_board_validation(self):
+        for fields in ("-1,invalid", str(2**128) + ",0=000000000003",
+                       "0,0=000000000005", "0,0=000000000003 0=000000000006",
+                       "0,0=200000000001", "0,1=000000000003", "0,"):
+            with self.subTest(fields=fields), self.assertRaisesRegex(ValueError, "board"):
+                self.boards[0] = "0,0," + fields
+                self.validate()
+
+    def test_valid_board_with_different_rank_is_rejected_by_store_digest(self):
+        self.validate()
+        expected = hashlib.sha256(b"".join(hashlib.sha256(
+            public.board_record(row.split(","), self.plan["presets"][0]["kinds"])).digest()
+            for row in self.boards)).hexdigest()
+        public.validate_tables(self.plan, self.report, self.stage, expected)
+        self.boards[0] = "0,0,3,0=000000000003"
+        self.validate()
+        with self.assertRaisesRegex(ValueError, "board digest"):
+            public.validate_tables(self.plan, self.report, self.stage, expected)
 
     def test_verified_rows_and_independent_digest(self):
         self.validate()

@@ -126,6 +126,13 @@ dotnet build SchaleImRunner.slnx -c Release
 dotnet test --solution SchaleImRunner.slnx --configuration Release
 ```
 
+GitHub Actions の Runner checks は Release テストと公開手順の非公開スモーク検証を行う。seed 1234・各8盤面の392ゲームについて、定跡照合、CLI の構造化ログ、CSV と盤面の照合、論理ダイジェストを確認する。GPU のないホストでは CPU への切替を許容する。実機では次の明示テストも別途実行する。
+
+```powershell
+dotnet tests/SchaleImRunner.Tests/bin/Release/net11.0/SchaleImRunner.Tests.dll --treenode-filter '/*/*/WindowsProcessLimitTests/*'
+dotnet tests/SchaleImRunner.Tests/bin/Release/net11.0/SchaleImRunner.Tests.dll --treenode-filter '/*/*/Cuda*Tests/*' --maximum-parallel-tests 2
+```
+
 受入は指定したseedから各構成につき1盤面を生成し、既定の全戦略（G10を含む）で実行する。現在は7構成×7戦略の49ゲームになる。同じ盤面を次の3条件で実行し、各ゲームの論理イベント、レポートの盤面ハッシュ、論理ダイジェスト、集計値が一致することを確認する。
 
 | 実行条件 | 定跡 | 確認内容 |

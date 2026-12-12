@@ -1,0 +1,39 @@
+name: Runner checks
+on:
+  pull_request:
+  push:
+    branches: [main, next]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - run: dotnet build SchaleImRunner.slnx -c Release
+      - run: dotnet test --solution SchaleImRunner.slnx --configuration Release --no-build
+      - run: python -B -m unittest discover -s scripts
+      # Exercise real stdout/stderr, the depth-4 catalog and the complete export contract.
+      # Hosted runners may take the documented CPU fallback.
+      - run: python -B scripts/public_results.py books
+      - run: python -B scripts/public_results.py run ci-smoke --seed 1234 --boards 8
+      - run: python -B scripts/public_results.py export ci-smoke --private
+      - name: Compare fixed-seed logical events
+        shell: pwsh
+        run: |
+          $report = Get-Content artifacts/public-results/ci-smoke/package/report.json -Raw | ConvertFrom-Json
+          if ($report.logicalDigest -ne '3076F5732BC63A7534ACA4345B47DA25406DAEC124E797CF18F8566CFD1F13CF') {
+            throw "Unexpected logical digest for the 392-game fixture."
+          }

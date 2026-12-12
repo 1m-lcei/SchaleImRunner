@@ -8,7 +8,7 @@ namespace SchaleImRunner.Execution;
 /// <summary>CLI-only process commit ceiling. Closing the handle neither kills the process nor removes its limit.</summary>
 public sealed partial class WindowsProcessLimit : IDisposable
 {
-    public const int DefaultGiB = 16;
+    public const int DefaultGiB = 24;
     public const int MaximumGiB = 24;
     private readonly SafeFileHandle job;
 

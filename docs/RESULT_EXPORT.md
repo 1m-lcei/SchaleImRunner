@@ -24,7 +24,7 @@ if ($LASTEXITCODE -ne 0) { throw "定跡照合失敗" }
 & $python scripts/public_results.py export main
 ```
 
-7構成、7戦略、`--device cuda --workers 8 --active-games 64 --continuation-roots 2 --process-memory-gib 16 --opening-books data/opening-books/depth4` を指定して実行する。期限は既定で0秒（無期限）。verify は同時進行数を1に固定する。予備・主の公開時はプレイ区間全体と数値照合の両方で実 CUDA 実行数が正であることも確認する。ソースコミット、ビルド記録、manifest の SHA-256 は両パッケージで共通となる。
+7構成、7戦略、`--device cuda --workers 8 --active-games 64 --continuation-roots 2 --process-memory-gib 24 --opening-books data/opening-books/depth4` を指定して実行する。期限は既定で0秒（無期限）。verify は同時進行数を1に固定する。予備・主の公開時はプレイ区間全体と数値照合の両方で実 CUDA 実行数が正であることも確認する。ソースコミット、ビルド記録、manifest の SHA-256 は両パッケージで共通となる。
 
 動作確認には別ラベルで少数の盤面を指定できる。
 

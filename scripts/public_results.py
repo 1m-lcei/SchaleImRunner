@@ -24,6 +24,7 @@ ROOT = Path(__file__).resolve().parents[1]
 BASE = ROOT / "artifacts" / "public-results"
 BOOKS = "data/opening-books/depth4"
 DLL = "SchaleImRunner.dll"
+PROCESS_MEMORY_GIB = 24
 PRESETS = "PS09,PS10,PS11,PS13,PS17,PS18,PS20"
 STRATEGIES = "G10,C06,P01,L06,L08,L15,H11"
 STRATEGY_BY_ID = ("G07", "C06", "P01", "L06", "L08", "L15", "H11", "G10")
@@ -130,7 +131,7 @@ def prepare(commit, build):
     packages = sorted(name for name, library in libraries.items() if library["type"] == "package")
     pinned = inputs(temp)
     start = now()
-    require(launch(temp, temp, ["verify-books", "--directory", BOOKS, "--process-memory-gib", "16"]) == 0,
+    require(launch(temp, temp, ["verify-books", "--directory", BOOKS, "--process-memory-gib", str(PROCESS_MEMORY_GIB)]) == 0,
             "verify-books failed: " + str(temp))
     verified = [Path(row["path"]).name for row in logs(temp)
                 if row["Category"] == "SchaleImRunner.RunnerCommands" and row["Message"].startswith("Verified ")]
@@ -364,7 +365,7 @@ def export(directory, build, receipt, entries, options, destination):
     run, package = directory / "run", stage / "tables"
     regenerated = stage / "report"
     regenerated.mkdir()
-    require(launch(build, regenerated, ["report", "--directory", str(run), "--process-memory-gib", "16"]) == 0
+    require(launch(build, regenerated, ["report", "--directory", str(run), "--process-memory-gib", str(PROCESS_MEMORY_GIB)]) == 0
             and snapshot(run) == verified["after"], "Saved-result report regeneration failed or changed the run.")
     report = public_report(load(run / "report.json"))
     plan = load(run / "plan.json")
@@ -438,7 +439,7 @@ def main():
         require(args.label in STANDARD or args.private, "Diagnostic packages require --private.")
     directory = BASE / args.label
     receipt = checked_build(build, commit)
-    options = {"workers": 8, "continuation-roots": 2, "process-memory-gib": 16, "device": "cuda",
+    options = {"workers": 8, "continuation-roots": 2, "process-memory-gib": PROCESS_MEMORY_GIB, "device": "cuda",
                "time-limit-seconds": getattr(args, "time_limit_seconds", 0)}
     if args.command == "run":
         if args.label in STANDARD:

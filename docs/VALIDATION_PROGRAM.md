@@ -49,7 +49,7 @@ CLIで選べる構成は **PS09、PS10、PS11、PS13、PS17、PS18、PS20**。�
 | `--active-games` | 64 | `run` / `resume`。同時進行ゲーム数、1〜64 |
 | `--continuation-roots` | 2 | `run` / `resume` / `verify`。同時に進める継続探索のroot数、正の整数 |
 | `--time-limit-seconds` | 0 | `run` / `resume` / `verify`。0は期限なし、正の値はその呼出しの制限時間 |
-| `--process-memory-gib` | 16 | 全CLIコマンド。Windowsのプロセスコミット上限、0または1〜24 |
+| `--process-memory-gib` | 24 | 全CLIコマンド。Windowsのプロセスコミット上限、0または1〜24 |
 
 このプロジェクトの検証標準は **同梱定跡 + CUDA + 8 CPU worker** である。CLIの省略値はCPU・定跡なしなので、`run`・`resume`・`verify` では `--opening-books data/opening-books/depth4 --device cuda` を明示する。CPUのみ、定跡なしで比べる場合は、その条件を比較記録に残す。
 
@@ -109,7 +109,7 @@ CPU並列度、同時進行数、継続root数、既定256MiBのキャッシュ�
 
 ### メモリと探索の限界
 
-WindowsではJob Objectによるプロセスコミット上限を既定16GiBで適用する。`--process-memory-gib 24` なら24GiB、`0` なら新たな上限を設定しない。1GiBは $2^{30}$ byteであり、物理RAMやGPUメモリの上限ではない。非Windowsと直接呼び出す `RunCoordinator` APIには適用しない。
+WindowsではJob Objectによるプロセスコミット上限を既定24GiBで適用する。`--process-memory-gib 16` なら16GiB、`0` なら新たな上限を設定しない。1GiBは $2^{30}$ byteであり、物理RAMやGPUメモリの上限ではない。非Windowsと直接呼び出す `RunCoordinator` APIには適用しない。
 
 Windowsで上限の設定に失敗した場合は実行を開始しない。上限はプロセス終了まで有効で、0を指定してもホスト側の制限は解除しない。上限を超える確保はOSが拒否する。メモリ枯渇やOSによる強制終了時の正常な中断・保存までは保証しない。
 

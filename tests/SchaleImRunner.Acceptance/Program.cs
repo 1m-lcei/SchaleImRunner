@@ -18,7 +18,7 @@ try
     if (args is ["--help"])
     {
         logger.ZLogInformation(
-            $"Acceptance for every preset and default strategy: [--output <directory>] [--seed <uint64> (default 1)] [--process-memory-gib <0..24> (default 16)]."
+            $"Acceptance for every preset and default strategy: [--output <directory>] [--seed <uint64> (default 1)] [--process-memory-gib <0..24> (default {WindowsProcessLimit.DefaultGiB})]."
         );
         return 0;
     }

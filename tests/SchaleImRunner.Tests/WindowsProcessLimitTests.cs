@@ -63,7 +63,7 @@ public partial class WindowsProcessLimitTests
             }
             int gib = int.Parse(mode, CultureInfo.InvariantCulture);
             using var configured =
-                gib == 16 ? WindowsProcessLimit.InstallGiB() : WindowsProcessLimit.InstallGiB(gib);
+                gib == 24 ? WindowsProcessLimit.InstallGiB() : WindowsProcessLimit.InstallGiB(gib);
             if (gib == 0)
                 await Assert.That(configured).IsNull();
             else

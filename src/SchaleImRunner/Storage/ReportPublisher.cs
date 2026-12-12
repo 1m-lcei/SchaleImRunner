@@ -94,7 +94,7 @@ public static class ReportPublisher
     internal static void Publish(
         string path,
         Action<Stream> write,
-        int maximumBytes,
+        long maximumBytes,
         Action<ReportPublishStage>? fault = null
     )
     {
@@ -173,7 +173,7 @@ public static class ReportPublisher
             throw new InvalidDataException("Published report differs from the requested bytes.");
     }
 
-    private sealed class PublicationStream(Stream destination, int maximumBytes) : Stream
+    private sealed class PublicationStream(Stream destination, long maximumBytes) : Stream
     {
         private readonly IncrementalHash hash = IncrementalHash.CreateHash(
             HashAlgorithmName.SHA256

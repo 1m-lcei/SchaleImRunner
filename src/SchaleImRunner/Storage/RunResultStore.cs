@@ -39,7 +39,7 @@ public static class RunResultStore
         Validate(plan, saved);
         Directory.CreateDirectory(directory);
         string path = Path.Combine(directory, FileName(saved.JournalCommitHash));
-        ReportPublisher.Publish(path, stream => Encode(stream, saved), int.MaxValue);
+        ReportPublisher.Publish(path, stream => Encode(stream, saved), long.MaxValue);
         return path;
     }
 
@@ -416,10 +416,64 @@ public static class RunResultStore
         return payload;
     }
 
+    // Beyond Span's length limit only the canonical envelope written by Encode is accepted.
+    internal static SavedRunResults ReadLarge(FileStream file)
+    {
+        ReadOnlySpan<byte> header = "{\"format\":\"schaleim-run-results/v1\",\"payload\":"u8;
+        ReadOnlySpan<byte> marker = ",\"checksum\":\""u8;
+        int footerSize = marker.Length + 64 + 2;
+        long length = file.Length - header.Length - footerSize;
+        if (length <= 0)
+            throw new InvalidDataException("Missing large result payload.");
+        Span<byte> prefix = stackalloc byte[header.Length],
+            footer = stackalloc byte[footerSize];
+        file.Position = 0;
+        file.ReadExactly(prefix);
+        file.Position = file.Length - footerSize;
+        file.ReadExactly(footer);
+        if (
+            !prefix.SequenceEqual(header)
+            || !footer.StartsWith(marker)
+            || !footer.EndsWith("\"}"u8)
+        )
+            throw new InvalidDataException("Invalid large result envelope.");
+        using var mapping = MemoryMappedFile.CreateFromFile(
+            file,
+            null,
+            0,
+            MemoryMappedFileAccess.Read,
+            HandleInheritability.None,
+            leaveOpen: true
+        );
+        using var payload = mapping.CreateViewStream(
+            header.Length,
+            length,
+            MemoryMappedFileAccess.Read
+        );
+        Span<byte> hex = stackalloc byte[64];
+        if (
+            !Convert.TryToHexString(SHA256.HashData(payload), hex, out _)
+            || !hex.SequenceEqual(footer.Slice(marker.Length, 64))
+        )
+            throw new InvalidDataException("Large result checksum differs.");
+        payload.Position = 0;
+        try
+        {
+            return JsonSerializer.Deserialize<SavedRunResults>(payload, Json)
+                ?? throw new InvalidDataException("Missing large result.");
+        }
+        catch (JsonException error)
+        {
+            throw new InvalidDataException("Large result payload is malformed.", error);
+        }
+    }
+
     private static unsafe SavedRunResults ReadBounded(FileStream file)
     {
         file.Position = 0;
-        if (file.Length < 1 || file.Length > int.MaxValue)
+        if (file.Length > int.MaxValue)
+            return ReadLarge(file);
+        if (file.Length < 1)
             throw new InvalidDataException("Invalid saved run result size.");
         using var mapping = MemoryMappedFile.CreateFromFile(
             file,

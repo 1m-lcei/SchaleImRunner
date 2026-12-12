@@ -161,6 +161,24 @@ public class RunResultStoreTests
     }
 
     [Test]
+    public async Task LargeResultReaderChecksCanonicalPayloadWithoutAWholeFileSpan()
+    {
+        using var directory = new RunDirectory();
+        var plan = Plan();
+        var saved = Results(plan);
+        string path = RunResultStore.Save(directory.Path, plan, saved);
+        using var file = File.Open(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+        var read = RunResultStore.ReadLarge(file);
+        await Assert
+            .That(read.Data.Games[0].TraceHash.SequenceEqual(saved.Data.Games[0].TraceHash))
+            .IsTrue();
+        file.Position = file.Length - 3;
+        file.WriteByte((byte)'!');
+        file.Flush();
+        await Assert.That(() => RunResultStore.ReadLarge(file)).Throws<InvalidDataException>();
+    }
+
+    [Test]
     public async Task StreamedSaveMatchesCanonicalEnvelopeAndCanBeRepeated()
     {
         using var directory = new RunDirectory();

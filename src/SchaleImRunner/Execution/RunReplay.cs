@@ -9,13 +9,34 @@ namespace SchaleImRunner.Execution;
 public sealed class ReplayedGame
 {
     internal ReplayedGame(GameKey key, GameController controller, PolicyMemory memory) =>
-        (Key, Controller, Memory) = (key, controller, memory);
+        (Key, this.controller, this.memory) = (key, controller, memory);
 
     public GameKey Key { get; }
-    public GameController Controller { get; }
-    public PolicyMemory Memory { get; internal set; }
-    public int Calls => Controller.State.Generation;
-    public int Misses => Controller.State.EmptyOpens;
+    private GameController? controller;
+    private PolicyMemory? memory;
+    private int finalCalls,
+        finalMisses;
+    public GameController Controller =>
+        controller ?? throw new InvalidOperationException("Completed runner state released.");
+    public PolicyMemory Memory
+    {
+        get => memory ?? throw new InvalidOperationException("Completed runner state released.");
+        internal set => memory = value;
+    }
+    public int Calls => controller?.State.Generation ?? finalCalls;
+    public int Misses => controller?.State.EmptyOpens ?? finalMisses;
+
+    // Coordinator-only snapshots retain the metrics and trace. Public replay keeps navigable states.
+    internal void CompactTerminal()
+    {
+        if (!Terminal)
+            throw new InvalidOperationException("Cannot release a live game.");
+        finalCalls = Calls;
+        finalMisses = Misses;
+        controller = null;
+        memory = null;
+    }
+
     public bool Terminal { get; internal set; }
     internal byte[] Trace { get; set; } = new byte[32];
     public ReadOnlySpan<byte> TraceHash => Trace;
@@ -67,7 +88,17 @@ public static class RunReplay
         PolicyEvaluationScope policies,
         bool verifySelections = false,
         CancellationToken cancellationToken = default
-    ) => ReplayAsync(plan, boards, journal, policies, verifySelections, null, cancellationToken);
+    ) =>
+        ReplayAsync(
+            plan,
+            boards,
+            journal,
+            policies,
+            verifySelections,
+            null,
+            cancellationToken,
+            compact: false
+        );
 
     internal static async Task<ReplaySnapshot> ReplayAsync(
         RunPlan plan,
@@ -76,7 +107,8 @@ public static class RunReplay
         PolicyEvaluationScope policies,
         bool verifySelections,
         SavedRunResults? saved,
-        CancellationToken cancellationToken
+        CancellationToken cancellationToken,
+        bool compact = true
     )
     {
         ArgumentNullException.ThrowIfNull(plan);
@@ -87,6 +119,7 @@ public static class RunReplay
         if (boards.Count != checked(plan.Presets.Length * plan.BoardsPerPreset))
             throw new InvalidDataException("Replay requires the complete planned board store.");
         var games = new Dictionary<GameKey, ReplayedGame>();
+        var reader = new PlannedBoardReader(boards, plan.BoardsPerPreset);
         var attempts = new Dictionary<(GameKey, Guid), GameAttempt>();
         var evaluators = new PolicyEvaluator[plan.Presets.Length];
         for (int i = 0; i < evaluators.Length; i++)
@@ -173,9 +206,7 @@ public static class RunReplay
                 {
                     if (games.ContainsKey(value.Key))
                         throw new InvalidDataException("A game was started more than once.");
-                    StoredBoard board = boards.Read(
-                        checked(value.Key.PresetIndex * plan.BoardsPerPreset + value.Key.Ordinal)
-                    );
+                    StoredBoard board = reader.Read(value.Key);
                     if (
                         board.PresetIndex != value.Key.PresetIndex
                         || board.Ordinal != value.Key.Ordinal
@@ -222,7 +253,10 @@ public static class RunReplay
                         );
                     current.Terminal = true;
                     active.Remove(value.Key);
-                    current.Controller.ReleaseCompletedBoard();
+                    if (compact)
+                        current.CompactTerminal();
+                    else
+                        current.Controller.ReleaseCompletedBoard();
                     attempts[attemptKey] = attempts[attemptKey] with
                     {
                         Completed = true,

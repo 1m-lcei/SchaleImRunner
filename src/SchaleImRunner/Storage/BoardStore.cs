@@ -32,6 +32,23 @@ internal enum BoardWriteStage
     AfterPublish,
 }
 
+// The strategy loop visits the same immutable board consecutively, including in reverse order.
+internal sealed class PlannedBoardReader(BoardStore store, int boardsPerPreset)
+{
+    private StoredBoard? previous;
+
+    public StoredBoard Read(GameKey key)
+    {
+        if (
+            previous is null
+            || previous.PresetIndex != key.PresetIndex
+            || previous.Ordinal != key.Ordinal
+        )
+            previous = store.Read(checked(key.PresetIndex * boardsPerPreset + key.Ordinal));
+        return previous;
+    }
+}
+
 public sealed class StoredBoard
 {
     private readonly ImmutableArray<Placement> placements;

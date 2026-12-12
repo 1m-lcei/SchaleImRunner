@@ -313,6 +313,7 @@ public sealed class RunCoordinator(
         logger.ZLogInformation($"Playing planned games: plannedGames={plan.PlannedGames}.");
         // Replay is private to this execution; continue in its index instead of retaining a copy.
         var liveGames = replay.MutableGames;
+        var reader = new PlannedBoardReader(boardStore, plan.BoardsPerPreset);
         var attempts = reportData.Attempts.ToList();
         var admitted = new List<Cursor>(options.ActiveGames);
         long playStart = clock.GetTimestamp();
@@ -390,9 +391,7 @@ public sealed class RunCoordinator(
                     }
                     else
                     {
-                        var board = boardStore.Read(
-                            key.PresetIndex * plan.BoardsPerPreset + key.Ordinal
-                        );
+                        var board = reader.Read(key);
                         var game = new ReplayedGame(
                             key,
                             new GameController(plan.Presets[key.PresetIndex], board.Placements),
@@ -420,6 +419,7 @@ public sealed class RunCoordinator(
                         cursor.PlaySeconds = clock.GetElapsedTime(cursor.Started).TotalSeconds;
                         RecordAttempt(cursor);
                         admitted.Remove(cursor);
+                        cursor.Game.CompactTerminal();
                         continue;
                     }
                     running.Add(new(cursor, Select(cursor, stopping.Token)));
@@ -464,6 +464,7 @@ public sealed class RunCoordinator(
                     current.PlaySeconds = clock.GetElapsedTime(current.Started).TotalSeconds;
                     RecordAttempt(current);
                     admitted.Remove(current);
+                    current.Game.CompactTerminal();
                 }
                 else
                     running.Add(new(current, Select(current, stopping.Token)));
